@@ -24,7 +24,7 @@ fluxes in nJy with their flags, and the file metadata holds the visit time
 |---|---|---|
 | 1018 (dataset M) | LMC, RA 80.2, Dec −69.5 | F146: 36 visits on 2026-11-17 and up to 312 on Nov 29 to 30 at a median spacing of 1.95 min; 13 skycells have at least 340 of the 348 visits |
 | 1054 (dataset J) | Six Galactic Bulge fields | F146 on Sep 15 and Sep 29 to 30, up to 30 visits per skycell, with a few visits in F087 and F213 |
-| 1043 and 1007 | Kepler field, RA 294.2, Dec +46.4 | All eight filters: 1043 has about 17 epochs per filter between Sep 21 and Dec 1, and 1007 another 17 within 1.4 h on Nov 15; 23 skycells have nearly every visit |
+| 1043 and 1007 | Kepler field, RA 294.2, Dec +46.4 | All eight filters: 1043 has about 17 epochs per filter between Sep 20 and Nov 30, and 1007 another 17 within 1.4 h on Nov 14 to 15; 23 skycells have nearly every visit |
 | 1087 (dataset E) | Kepler field | F146: 488 visits that tile about 30,000 skycells, at most 6 visits per skycell |
 | 1006 (dataset Q) | LMC, over dataset M | All eight filters, about 93 exposures each within 13 h on Nov 9 to 10 |
 | 1055 | Globular cluster M13 | F146: about 1,470 exposures between Oct 2 and Nov 5 |
@@ -75,7 +75,7 @@ matches every other visit to it with an offset search and an affine fit, and div
 visit's fluxes by the median flux ratio to the reference on a grid of about 50 stars per cell.
 A visit is left out when it matches fewer than 30% of the median visit's stars or its
 zero-point scatter is over 3 times the median; this drops the first two Kepler-field visits of
-program 1043 (Sep 21 and 22), whose stars are blurred in all eight filters. The stars are those
+program 1043 (Sep 20 and 21), whose stars are blurred in all eight filters. The stars are those
 of the reference visit plus stars that fall in its chip gaps but appear in at least `--min-frac`
 of the used visits, and a star needs that same fraction of epochs (70% by default) to be kept.
 It writes into the skycell folder:
