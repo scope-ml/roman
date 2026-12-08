@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.part
+# Downloaded catalogs and pipeline outputs
+data/
+*.parquet
+*.npz

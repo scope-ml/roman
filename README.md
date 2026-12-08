@@ -1,0 +1,128 @@
+# Roman
+
+Code for building light curves and finding variable stars in the Roman Space Telescope
+commissioning data at MAST, and for writing the light curves in the format that
+[SCOPE](https://github.com/scope-ml/scope-ml) reads.
+
+| Folder | Contents |
+|---|---|
+| `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `mast.py` holds the MAST calls they share |
+| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `align.py` holds the registration code |
+| `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band objects to ZTF periodic variables, Kepler eclipsing binaries and Gaia DR3 variability classes |
+| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates |
+
+## Data
+
+MAST made the Roman commissioning data public on 2026-12-08: calibrated exposures (L2) and
+per-visit skycell coadds (L3), each coadd with a source catalog `<obs_id>_cat.parquet`. A
+skycell is 5000 × 5000 pixels at 0.055″, and an `obs_id` reads
+`r0<program>_p_v<visit>_<skycell>_<filter>`. The catalogs hold PSF, aperture, Kron and segment
+fluxes in nJy with their flags, and the file metadata holds the visit time
+(`roman.meta.coadd_info.time_mean`). These programs are time series:
+
+| Program | Field | Filters and epochs |
+|---|---|---|
+| 1018 (dataset M) | LMC, RA 80.2, Dec −69.5 | F146: 36 visits on 2026-11-17 and up to 312 on Nov 29 to 30 at a median spacing of 1.95 min; 13 skycells have at least 340 of the 348 visits |
+| 1054 (dataset J) | Six Galactic Bulge fields | F146 on Sep 15 and Sep 29 to 30, up to 30 visits per skycell, with a few visits in F087 and F213 |
+| 1043 and 1007 | Kepler field, RA 294.2, Dec +46.4 | All eight filters: 1043 has about 17 epochs per filter between Sep 21 and Dec 1, and 1007 another 17 within 1.4 h on Nov 15; 23 skycells have nearly every visit |
+| 1087 (dataset E) | Kepler field | F146: 488 visits that tile about 30,000 skycells, at most 6 visits per skycell |
+| 1006 (dataset Q) | LMC, over dataset M | All eight filters, about 93 exposures each within 13 h on Nov 9 to 10 |
+| 1055 | Globular cluster M13 | F146: about 1,470 exposures between Oct 2 and Nov 5 |
+
+[LSDB](https://data.lsdb.io) serves the catalogs of programs 1087 and 1006 as HATS tables, one
+row per detection.
+
+## Access
+
+MAST serves Roman flight products only through `retrieve_product`, which answers with a
+pre-signed URL into a private S3 bucket; anyone holding that URL can read the file, so the
+scripts never print or log it. CAOM TAP lists the products; it truncates results without
+`MAXREC`, and the early September products have a blank `proposal_id`, so `list_catalogs.py`
+selects programs by the `obs_id` prefix. On 2026-12-08 MAST first took 65 to 110 s to issue
+each signed URL, then 1 to 2 s; with 8 workers `fetch_slim.py` then read about 5,400 catalogs per
+hour, 1.6 MB of each 15.8 MB dataset M catalog. Retries handle the occasional HTTP 503.
+
+## Running
+
+Install with [uv](https://docs.astral.sh/uv/) and build the dataset M light curves:
+
+```
+uv sync
+uv run python access/list_catalogs.py m_l3.tsv 1018 --full 8 --full-out m_full.txt
+uv run python access/fetch_slim.py m_l3.tsv slim $(cat m_full.txt) --workers 8 > fetch.log
+PREFIX=roman_m lightcurves/process_skycells.sh .venv/bin/python m_l3.tsv slim scope fetch.log $(cat m_full.txt)
+uv run python plots/var_plots.py slim/082m68x59y34 --block-start 61365
+```
+
+Build the Kepler-field light curves in all eight filters (programs 1043 and 1007):
+
+```
+uv run python access/list_catalogs.py k_l3.tsv 1043 1007 --full 8 --full-out k_full.txt
+uv run python access/fetch_slim.py k_l3.tsv slim $(cat k_full.txt) --workers 8 > fetch.log
+cat k_full.txt | xargs -P 8 -I{} sh -c 'uv run python lightcurves/multiband.py slim/{} scope/roman_kepler_{}.parquet > slim/{}/multiband.log 2>&1'
+uv run python crossmatch/known_variables.py known.csv slim/*/
+```
+
+`process_skycells.sh` can run alongside `fetch_slim.py`, since it waits for each skycell's
+catalogs. `list_catalogs.py --filter f146 --window T0 T1` restricts the list to one filter and
+to visits starting between two MJDs, for example dataset J's two blocks
+(`--window 61298.8 61299.2 --window 61312.7 61313.3`).
+
+## Outputs
+
+`var_pipeline.py` takes the visit with the most detections at S/N above 20 as reference,
+matches every other visit to it with an offset search and an affine fit, and divides each
+visit's fluxes by the median flux ratio to the reference on a grid of about 50 stars per cell.
+A visit is left out when it matches fewer than 30% of the median visit's stars or its
+zero-point scatter is over 3 times the median; this drops the first two Kepler-field visits of
+program 1043 (Sep 21 and 22), whose stars are blurred in all eight filters. The stars are those
+of the reference visit plus stars that fall in its chip gaps but appear in at least `--min-frac`
+of the used visits, and a star needs that same fraction of epochs (70% by default) to be kept.
+It writes into the skycell folder:
+
+| File | Contents |
+|---|---|
+| `registration.csv` | per visit: MJD, shift, affine residual, number of matched stars, zero-point scatter and whether it was used |
+| `var_stats.parquet` | per star: position, median magnitude, robust rms, median quoted error, von Neumann η, 5 to 95% amplitude, Lomb–Scargle period up to 2 d, and the rms over the median rms at that magnitude |
+| `lc.npz` | flux and error per visit and star |
+| `candidates.csv` | stars with rms more than 4 times the median at their magnitude, η < 0.5 and amplitude above 0.05 mag |
+
+`process_skycells.sh` uses the 0.4″ aperture flux (`--flux aper04_flux`), which scatters less
+than the PSF flux in dataset M. `export_scope.py` writes one row per star and visit in SCOPE's
+Rubin DP2 layout: `diaObjectId` (the star's row in the reference catalog, unique within a
+skycell), `visit`, `detector` (0), `band`, `expMidptMJD`, `psfFlux` and `psfFluxErr` in nJy,
+`ra`, `dec`, the DP2 flag columns (all false, since `var_pipeline.py` keeps only
+`psf_flags == 0` and `image_flags == 0`), and `romanVisit` and `skycell` for tracing a row back
+to MAST. SCOPE computes features from one file with
+
+```
+ROMAN_DATA_PATH=roman_m_082m68x59y34_f146.parquet generate-features-rubin --release roman --all-objects --doCPU
+```
+
+with scope-ml's Roman reader, merged in scope-ml/scope-ml#596.
+
+`multiband.py` runs `var_pipeline.py` in `<skycell>/<filter>/` for each filter with
+`--min-frac 0.4`, because the dithers of program 1007 put many stars in chip gaps, then matches
+stars across filters within 0.15″. It writes one SCOPE table per skycell with one `diaObjectId`
+per object across filters and a `program` column, `multiband_stats.parquet` with the statistics
+of every filter (`mag_f146`, `rms_excess_f213`, ...), and `multiband_candidates.csv`. A
+candidate is a `var_pipeline.py` candidate in at least two filters, or has Lomb–Scargle periods
+that agree within 1% in at least three filters and rms over twice the floor in at least two.
+
+## Known limits in the Kepler field
+
+In each filter the scatter rises toward bright stars: in F146 it is 1.3% at magnitude 21, 2% at
+20, 3% at 19 and 4.5% to 5.5% at 16 to 18, against quoted errors of 0.1% to 0.5%. The von
+Neumann η stays near 2 at every magnitude and the scatter is the same between consecutive 1007
+visits 6 minutes apart, so it is noise from visit to visit, most likely from stars saturating
+within the 240 s ramps. The 0.4″ aperture flux scatters up to 40% less than the PSF flux. Stars
+brighter than about F146 16, which include most Kepler targets, are flagged or missing.
+
+## Known limits in dataset M
+
+The quoted errors are about 2.2 times smaller than the measured scatter, whose floor is 1.1% at
+F146 20 to 21 and 1.5% to 2.5% at F146 21 to 23. Stars of F146 18 to 19.5, the LMC red clump,
+scatter by 4% to 6%; the Nov 17 block is 2 to 3 times noisier than Nov 29 to 30 for stars
+brighter than F146 21, and median magnitudes shift between the blocks by up to 3%, since the
+detectors dried out between them. Neighbouring skycells overlap, so a star near a skycell edge
+can appear in two files under different ids.
