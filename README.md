@@ -59,7 +59,7 @@ Build the Kepler-field light curves in all eight filters (programs 1043 and 1007
 ```
 uv run python access/list_catalogs.py k_l3.tsv 1043 1007 --full 8 --full-out k_full.txt
 uv run python access/fetch_slim.py k_l3.tsv slim $(cat k_full.txt) --workers 8 > fetch.log
-cat k_full.txt | xargs -P 8 -I{} sh -c 'uv run python lightcurves/multiband.py slim/{} scope/roman_kepler_{}.parquet > slim/{}/multiband.log 2>&1'
+mkdir -p scope && cat k_full.txt | xargs -P 8 -n 1 sh -c 'uv run python lightcurves/multiband.py slim/$0 scope/roman_kepler_$0.parquet > slim/$0/multiband.log 2>&1'
 uv run python crossmatch/known_variables.py known.csv slim/*/
 ```
 
