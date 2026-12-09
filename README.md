@@ -26,7 +26,7 @@ fluxes in nJy with their flags, and the file metadata holds the visit time
 | 1054 (dataset J) | Six Galactic Bulge fields | F146 on Sep 15 and Sep 29 to 30, up to 30 visits per skycell, with a few visits in F087 and F213 |
 | 1043 and 1007 | Kepler field, RA 294.2, Dec +46.4 | All eight filters: 1043 has about 17 epochs per filter between Sep 20 and Nov 30, and 1007 another 17 within 1.4 h on Nov 14 to 15; 23 skycells have nearly every visit |
 | 1087 (dataset E) | Kepler field | F146: 488 visits that tile about 30,000 skycells, at most 6 visits per skycell |
-| 1006 (dataset Q) | LMC, over dataset M | All eight filters, about 93 exposures each within 13 h on Nov 9 to 10 |
+| 1006 and 1008 (dataset Q) | LMC, over dataset M | All eight filters: 1006 has about 93 exposures each within 13 h on Nov 9 to 10, and 1008 five coadds of four dithered exposures each on Oct 24 |
 | 1055 | Globular cluster M13 | F146: about 1,470 exposures between Oct 2 and Nov 5 |
 
 [LSDB](https://data.lsdb.io) serves the catalogs of programs 1087 and 1006 as HATS tables, one
