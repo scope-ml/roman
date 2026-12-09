@@ -9,7 +9,8 @@ commissioning data at MAST, and for writing the light curves in the format that
 | `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `l2_cutout.py` cuts a square around a sky position out of L2 images with range reads; `mast.py` holds the MAST calls they share |
 | `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `cutout_photometry.py` measures a bright, partly saturated point source in L2 cutouts; `forced_photometry.py` measures aperture flux at a fixed position in L2 cutouts; `align.py` holds the registration code |
 | `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band or single-filter results to ZTF periodic variables, Kepler eclipsing binaries, Gaia DR3 variability classes and, with `--ogle`, OGLE-IV LMC variables |
-| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure |
+| `vetting/` | `catalog_checks.py` compares each variable candidate with nearby constant stars, the other stars of its skycell and its duplicates in other skycells; `dip_timing.py` shows when a field's candidates dip; `l2_dip_cutouts.py` cuts L2 images over a candidate's dips without a MAST query; `l2_differential.py` measures the candidate against the stars beside it in those cutouts; `q_vetted.csv` lists the eight dataset Q candidates that passed |
+| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure; the L2 differential photometry of the vetted dataset Q candidates, per exposure and summarised, and its figure |
 
 ## Data
 
@@ -116,6 +117,33 @@ change from the epochs before it. Between the first night and the discovery visi
 matches RAPID's discovery magnitudes to a median of 0.18 mag, the aperture flux fainter.
 
 ![RAPID transient light curves](plots/rapid_lightcurves.png)
+
+Check whether the dips of variable candidates belong to the stars, here the eight dataset Q
+candidates in `vetting/q_vetted.csv`, where `q/` is the dataset Q folder of the release with its
+SCOPE tables in `q/scope/` and the statistics, candidates and registration of every skycell:
+
+```
+uv run python vetting/catalog_checks.py q/scope q/q_stats.parquet vetting/q_vetted.csv q_checks --exclude q/q_candidates.csv --slim slim
+uv run python vetting/dip_timing.py q/scope q/q_stats.parquet q/q_candidates.csv q_dip_timing.png --registration q/q_registration.csv
+uv run --group images python vetting/l2_dip_cutouts.py q/scope q/q_stats.parquet vetting/q_vetted.csv cutouts
+uv run python vetting/l2_differential.py q/scope q/q_stats.parquet vetting/q_vetted.csv cutouts plots/q_l2_differential
+```
+
+A dip is a visit more than 0.25 mag below the star's median in that filter. A dip in the data
+would show in the median of the 30 nearby constant stars that `catalog_checks.py` picks, which
+for these eight moves by at most 0.004 mag at the dip visits, or in many stars of the skycell at
+once, where one to nine of 23,000 to 36,000 stars dip with them. `l2_dip_cutouts.py` builds each
+level 2 `obs_id` from the visit (`r01006<visit>_0001_wfi<NN>_<filter>`) and finds the detector
+by trying all 18, and `l2_differential.py` sums the flux within 2.5 pixels of the candidate and
+of the stars 0.7″ to 2.2″ from it. Relative to those stars the eight light curves follow the
+catalog's with correlation 0.94 to 0.99 and their dips come back within 0.06 mag, while the
+stars move by at most 0.04 mag, on two to 11 detectors per candidate.
+`dip_timing.py` finds more candidates dipping in the second half of program 1006 than in the
+first, because in F106 to F184 the second block is the shorter one and a star whose level
+differs between the halves has its median set by the longer block; in F213, where the first
+block is the shorter, the dips lean toward the first half.
+
+![Dataset Q candidates in L2 differential photometry](plots/q_l2_differential.png)
 
 `process_skycells.sh` can run alongside `fetch_slim.py`, since it waits for each skycell's
 catalogs. `list_catalogs.py --filter f146 --window T0 T1` restricts the list to one filter and

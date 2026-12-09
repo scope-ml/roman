@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Reading L2 images and measuring cutouts: access/l2_cutout.py, lightcurves/cutout_photometry.py
+# Reading L2 images and measuring cutouts: access/l2_cutout.py, lightcurves/cutout_photometry.py, vetting/l2_dip_cutouts.py
 images = [
     "lz4>=4",
     "photutils>=2",
