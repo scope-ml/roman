@@ -6,11 +6,12 @@ commissioning data at MAST, and for writing the light curves in the format that
 
 | Folder | Contents |
 |---|---|
-| `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `l2_cutout.py` cuts a square around a sky position out of L2 images with range reads; `mast.py` holds the MAST calls they share |
-| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `cutout_photometry.py` measures a bright, partly saturated point source in L2 cutouts; `forced_photometry.py` measures aperture flux at a fixed position in L2 cutouts; `align.py` holds the registration code |
-| `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band or single-filter results to ZTF periodic variables, Kepler eclipsing binaries, Gaia DR3 variability classes and, with `--ogle`, OGLE-IV LMC variables |
-| `vetting/` | `catalog_checks.py` compares each variable candidate with nearby constant stars, the other stars of its skycell and its duplicates in other skycells; `dip_timing.py` shows when a field's candidates dip; `l2_dip_cutouts.py` cuts L2 images over a candidate's dips without a MAST query; `l2_differential.py` measures the candidate against the stars beside it in those cutouts; `q_vetted.csv` lists the eight dataset Q candidates that passed |
-| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure; the L2 differential photometry of the vetted dataset Q candidates, per exposure and summarised, and its figure |
+| `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `l2_cutout.py` cuts a square around a sky position out of L2 images with range reads; `mast.py` holds the MAST calls they share; with `--level 2`, `list_catalogs.py` lists the per-exposure L2 catalogs |
+| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `cutout_photometry.py` measures a bright, partly saturated point source in L2 cutouts; `forced_photometry.py` measures aperture flux at a fixed position in L2 cutouts; `align.py` holds the registration code; `l2_lc.py`, `l2_find.py`, `l2_detector.sh` and `l2_concat.py` build light curves from the L2 exposure catalogs and find candidates in them |
+| `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band or single-filter results to ZTF periodic variables, Kepler eclipsing binaries, Gaia DR3 variability classes and, with `--ogle`, OGLE-IV LMC variables; `l2_known.py` collects the known variables around a field centre and `l2_merge.py` joins the L2 candidates of two blocks and matches them to those |
+| `vetting/` | `catalog_checks.py` compares each variable candidate with nearby constant stars, the other stars of its skycell and its duplicates in other skycells; `dip_timing.py` shows when a field's candidates dip; `l2_dip_cutouts.py` cuts L2 images over a candidate's dips without a MAST query; `l2_differential.py` measures the candidate against the stars beside it in those cutouts; `q_vetted.csv` lists the eight dataset Q candidates that passed; `l2_quality.py`, `l2_blend.py` and `l2_cuts.py` score the L2 candidates, test them for blends and apply the posting cuts |
+| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure; the L2 differential photometry of the vetted dataset Q candidates, per exposure and summarised, and its figure; `l2_grid.py`, which plots both blocks of the L2 candidates |
+| `fritz/` | `post_l2.py`, which posts the selected L2 variables with their light curves to a Fritz group |
 
 ## Data
 
@@ -198,6 +199,65 @@ most likely from the dither pattern, so dataset Q uses `--min-period 0.03`.
 `image_flags` column, as an empty visit, and leaves out a visit with no star near the
 reference's. `known_variables.py` queries each catalog once for the whole field when the
 skycells fit within 1°.
+
+## Variable stars from the L2 exposure catalogs
+
+Each calibrated exposure of each detector has its own source catalog, `<obs_id>_cat.parquet`,
+with the columns of the skycell catalogs; the `obs_id` reads
+`r0<program><plan><pass><segment><observation><visit>_<exposure>_wfi<NN>_<filter>`. Light curves
+from them have one point per 66 s exposure, every 82 s in M13 (program 1055) and every 117 s in
+dataset M, and scatter less than those from the skycell catalogs: in dataset M on Nov 29 to 30,
+0.39% at F146 17, 0.46% at 18, 0.59% at 19 to 20, 1.1% at 21 and 2.0% at 22; in M13 on Nov 4 to
+5, 0.27% at F146 15 to 1.2% at 21. Build the dataset M light curves, one detector and block at a
+time, and select the variables:
+
+```
+uv run python access/list_catalogs.py m_l2.tsv 1018 --level 2 --filter f146 --full-out m_dets.txt
+uv run python access/fetch_slim.py m_l2.tsv l2 $(cat m_dets.txt) --workers 8 > fetch_l2.log
+mkdir -p out
+for d in $(cat m_dets.txt); do echo "out/m_b0_$d 61361.6 61362.0 $d"; echo "out/m_b1_$d 61373.9 61375.0 $d"; done |
+    xargs -P 4 -L 1 lightcurves/l2_detector.sh .venv/bin/python m_l2.tsv l2
+uv run python lightcurves/l2_concat.py out/m_b0 out/m_b1 --b0 out/m_b0_wfi??_lc.npz --b1 out/m_b1_wfi??_lc.npz
+uv run python vetting/l2_blend.py out/m_b0
+uv run python vetting/l2_blend.py out/m_b1
+uv run python crossmatch/l2_known.py known_m.csv 80.1835 -69.5507 --radius 0.5 --ogle ogle --gaia
+uv run python crossmatch/l2_merge.py out/m out/m_b0 out/m_b1 --known known_m.csv --centre 80.1835 -69.5507 --per-page 0
+uv run python vetting/l2_cuts.py out/m.csv out/m_b0 out/m_b1 out/m_picks.csv --labels "Nov 17" "Nov 29 to 30"
+uv run python plots/l2_grid.py out/m_picks.csv out/m_picks out/m_b0 out/m_b1 8
+```
+
+and post them to Fritz group 2111 (Roman Commissioning Variables) with a SkyPortal token in the
+environment:
+
+```
+SKYPORTAL_URL=https://fritz.science SKYPORTAL_TOKEN=... uv run python fritz/post_l2.py out/m_picks.csv --dataset m --blocks out/m_b0 out/m_b1 --workers 3 --log posted_m.txt
+```
+
+The M13 blocks are MJD 61315.1675 to 61316 and 61348.474 to 61350. Each fits in memory with all
+18 detectors, so `l2_lc.py` runs once per block without `--dets`, and the known variables are
+`l2_known.py known_m13.csv 250.4229 36.4613 --radius 0.4 --ztf --gaia` plus Clement's catalogue,
+which `l2_merge.py --known` reads from a table with `id`, `ra`, `dec`, `type` and `period`.
+
+`l2_lc.py` takes the exposure with the most detections, adds stars that four exposures far from
+it in the dither pattern detect and it misses, and matches each exposure's detections to those
+stars by mutual nearest neighbour within 0.1″ after a shift per detector. It keeps detections with
+`image_flags` bits 1, 2, 12 and 30, since nearly every star brighter than F146 20 carries bit 2
+and their aperture sums still follow the star, fits a zero point per detector and exposure to
+stars of S/N above 50, and leaves out points where the 0.4″ aperture and PSF fluxes disagree by
+more than 0.25 mag, which removes pixels flipping between two levels and deblends that change
+with the pointing. `l2_find.py` removes each star's median per 0.05″ cell of pointing offset,
+since the Nov 17 block of dataset M dithers at random by up to 0.6″ and Nov 29 to 30 repeats 26
+pointings, then flags dips and flares in bins of 10 exposures and variables by binned rms and
+von Neumann η. `l2_quality.py` scores how often a dip or flare returns to baseline inside the
+event (flip) and the scatter about a 9-point running median (rough_x); `l2_blend.py` drops
+candidates with flip of 0.08 or more, rough_x of 3 or more, or a neighbour within 2.5″ on the
+same detector whose light curve correlates with r above 0.6 and changes by more flux, which
+removes blends and the crosstalk copies of bright stars, at about 1.6% of their flux change.
+`l2_cuts.py` then keeps 9,003 of the 18,567 merged dataset M candidates. On WFI02 candidates labelled
+by eye these cuts keep 41 of 44 real variables and 2 of 31 artifacts, and about 52 of 60 picks on
+WFI13 look clear. The 76 flares that pass were checked by eye: 22 went to Fritz as flares, 25 as
+variables and 29 not at all, so 8,974 stars went to Fritz on 2026-12-09 with `--dataset m`; the
+19 M13 variables went with `--dataset m13`.
 
 ## Known limits in the Kepler field
 
