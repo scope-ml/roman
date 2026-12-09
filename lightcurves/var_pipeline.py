@@ -30,9 +30,13 @@ COLS = ["ra_psf", "dec_psf", "psf_flux", "psf_flux_err", "psf_flags", "image_fla
 
 def read(path):
     cols = COLS + ([FLUX, FLUX + "_err"] if FLUX != "psf_flux" else [])
-    t = pq.read_table(path, columns=cols)
-    md = {k.decode(): v.decode() for k, v in pq.read_schema(path).metadata.items()}
-    d = t.to_pandas()
+    schema = pq.read_schema(path)
+    md = {k.decode(): v.decode() for k, v in schema.metadata.items()}
+    if set(cols) <= set(schema.names):
+        d = pq.read_table(path, columns=cols).to_pandas()
+    else:
+        # A catalog with no detections holds only image_flags.
+        d = pd.DataFrame({c: np.array([], float) for c in cols})
     if FLUX != "psf_flux":
         # Downstream code reads psf_flux; it carries the chosen photometry from here on.
         d["psf_flux"], d["psf_flux_err"] = d[FLUX], d[FLUX + "_err"]

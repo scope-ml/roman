@@ -1,12 +1,16 @@
-"""Match Roman multi-band objects to known variable stars.
+"""Match Roman objects to known variable stars.
 
     python crossmatch/known_variables.py known.csv slim/292p46x59y66 slim/292p46x59y65 ...
+    python crossmatch/known_variables.py known.csv --ogle ogle q_slim/082m68x33y40 ...
 
-Each skycell folder needs multiband_stats.parquet from lightcurves/multiband.py. Catalogs:
+Each skycell folder needs multiband_stats.parquet from lightcurves/multiband.py, or
+var_stats.parquet from lightcurves/var_pipeline.py for one filter (taken as F146). Catalogs:
 
   ztf     ZTF periodic variables (Chen et al. 2020, J/ApJS/249/18), matched within 1.0"
   kepeb   Kepler eclipsing binaries (Kirk et al. 2016, J/AJ/151/68), matched within 1.5"
   gaia    Gaia DR3 variability classifications, moved to the Roman epoch, matched within 0.3"
+  ogle    OGLE-IV LMC variables (with --ogle; files as crossmatch/ogle_match.py describes),
+          matched within 0.3" after removing their median offset from Roman
 
 Writes one row per match with the catalog's class, period and magnitude next to the Roman
 statistics of the object, and prints how many matches stand out in Roman.
@@ -20,6 +24,8 @@ import sys
 import numpy as np
 import pandas as pd
 import requests
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 from astropy.io.votable import parse
 from scipy.spatial import cKDTree
 
@@ -85,19 +91,74 @@ def gaia(ra, dec, radius):
                              cat_amp=np.nan, radius=0.3))
 
 
+def read_ogle(ogdir):
+    """OGLE-IV LMC variables with I magnitude and period, positions in degrees."""
+    ident = []
+    for cls in ["dsct", "rrlyr", "ecl", "cep", "t2cep"]:
+        for line in open(ogdir / f"{cls}.ident.dat"):
+            p = line.split()
+            if not p[2].startswith("<"):
+                ident.append((p[0], cls, p[1], p[2], p[3]))
+    ident = pd.DataFrame(ident, columns=["id", "cls", "sub", "ra", "dec"])
+    per = {}
+    for f in ["dsct", "ecl", "RRab", "RRc", "RRd", "cepF", "cep1O", "t2cep"]:
+        for line in open(ogdir / f"{f}.dat"):
+            p = line.split()
+            if p[0].startswith("OGLE"):
+                per[p[0]] = [np.nan if x == "-" else float(x) for x in (p[1], p[3])]
+    sc = SkyCoord(ident.ra.values, ident.dec.values, unit=(u.hourangle, u.deg))
+    mag_per = np.array([per.get(k, [np.nan, np.nan]) for k in ident.id])
+    return pd.DataFrame(dict(catalog="ogle", id=ident.id, cat_ra=sc.ra.deg, cat_dec=sc.dec.deg,
+                             cat_class=ident.cls + " " + ident["sub"], cat_period=mag_per[:, 1], cat_mag=mag_per[:, 0],
+                             cat_amp=np.nan, radius=0.3))
+
+
+def read_stats(cell):
+    """Per-object statistics of a skycell, with single-filter results named as F146."""
+    if (cell / "multiband_stats.parquet").exists():
+        return pd.read_parquet(cell / "multiband_stats.parquet").reset_index()
+    st = pd.read_parquet(cell / "var_stats.parquet")
+    cand = set(pd.read_csv(cell / "candidates.csv").star)
+    keep = ["n", "mag", "rms", "err", "eta", "amp", "period", "power", "rms_excess"]
+    out = st[["star", "ra", "dec"]].rename(columns={"star": "object"})
+    out[[f"{k}_f146" for k in keep]] = st[keep].values
+    return out.assign(n_bands=1, n_cand=st.star.isin(cand).astype(int))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", type=pathlib.Path)
     ap.add_argument("skycells", type=pathlib.Path, nargs="+")
+    ap.add_argument("--ogle", type=pathlib.Path, help="folder of OGLE-IV LMC ident and period files")
     args = ap.parse_args()
+    ogle = read_ogle(args.ogle) if args.ogle else None
+
+    cells = {cell: read_stats(cell) for cell in args.skycells}
+    allpos = pd.concat([st[["ra", "dec"]] for st in cells.values()])
+    fra, fdec = allpos.ra.median(), allpos.dec.median()
+    fradius = (np.hypot(*align.tangent(allpos.ra.values, allpos.dec.values, fra, fdec)).max() + 5) / 3600
+    # One query per catalog covers a compact field; the per-cell match below keeps only nearby entries.
+    field = [f(fra, fdec, fradius) for f in (ztf, kepler_eb, gaia)] if fradius <= 1.0 else None
 
     rows = []
-    for cell in args.skycells:
-        st = pd.read_parquet(cell / "multiband_stats.parquet").reset_index()
+    for cell, st in cells.items():
         ra0, dec0 = st.ra.median(), st.dec.median()
         xy = np.column_stack(align.tangent(st.ra.values, st.dec.values, ra0, dec0))
         radius = (np.hypot(*xy.T).max() + 5) / 3600
-        known = pd.concat([f(ra0, dec0, radius) for f in (ztf, kepler_eb, gaia)], ignore_index=True)
+        known = list(field) if field is not None else [f(ra0, dec0, radius) for f in (ztf, kepler_eb, gaia)]
+        if ogle is not None:
+            oxy = np.column_stack(align.tangent(ogle.cat_ra.values, ogle.cat_dec.values, ra0, dec0))
+            near = ogle[np.hypot(*oxy.T) < radius * 3600].copy()
+            if len(near):
+                # OGLE positions carry a systematic offset of a few tenths of an arcsec from Roman.
+                nxy = np.column_stack(align.tangent(near.cat_ra.values, near.cat_dec.values, ra0, dec0))
+                dist, idx = cKDTree(xy).query(nxy, distance_upper_bound=1.0)
+                ok = np.isfinite(dist)
+                if ok.sum() >= 5:
+                    nxy += np.median(xy[idx[ok]] - nxy[ok], axis=0)
+                    near["cat_ra"], near["cat_dec"] = align.untangent(nxy[:, 0], nxy[:, 1], ra0, dec0)
+                known.append(near)
+        known = pd.concat([k for k in known if len(k)], ignore_index=True) if any(len(k) for k in known) else pd.DataFrame()
         if known.empty:
             continue
         kxy = np.column_stack(align.tangent(known.cat_ra.values, known.cat_dec.values, ra0, dec0))
@@ -106,7 +167,7 @@ def main():
         m = known[ok].assign(skycell=cell.name, sep=dist[ok]).reset_index(drop=True)
         m = pd.concat([m, st.iloc[idx[ok]].reset_index(drop=True)], axis=1)
         rows.append(m)
-        print(f"{cell.name}: {len(known)} known variables in the cone, {ok.sum()} matched", flush=True)
+        print(f"{cell.name}: {ok.sum()} matched", flush=True)
     if not rows:
         print("no matches")
         return

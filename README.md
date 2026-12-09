@@ -8,7 +8,7 @@ commissioning data at MAST, and for writing the light curves in the format that
 |---|---|
 | `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `mast.py` holds the MAST calls they share |
 | `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `align.py` holds the registration code |
-| `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band objects to ZTF periodic variables, Kepler eclipsing binaries and Gaia DR3 variability classes |
+| `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band or single-filter results to ZTF periodic variables, Kepler eclipsing binaries, Gaia DR3 variability classes and, with `--ogle`, OGLE-IV LMC variables |
 | `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates |
 
 ## Data
@@ -63,6 +63,13 @@ mkdir -p scope && cat k_full.txt | xargs -P 8 -n 1 sh -c 'uv run python lightcur
 uv run python crossmatch/known_variables.py known.csv slim/*/
 ```
 
+Dataset Q (program 1006) runs the same way: list program 1006, keep the skycells with at
+least 600 catalogs, add `--min-period 0.03` to `multiband.py`, and add `--ogle ogle` to
+`known_variables.py`, where `ogle/` holds the files that `ogle_match.py` describes. For M13
+(program 1055), list with `--filter f146`, keep the skycells with at least 120 visits, run
+`process_skycells.sh`, and pass the skycell folders to `known_variables.py`, which then reads
+`var_stats.parquet`.
+
 `process_skycells.sh` can run alongside `fetch_slim.py`, since it waits for each skycell's
 catalogs. `list_catalogs.py --filter f146 --window T0 T1` restricts the list to one filter and
 to visits starting between two MJDs, for example dataset J's two blocks
@@ -108,6 +115,14 @@ per object across filters and a `program` column, `multiband_stats.parquet` with
 of every filter (`mag_f146`, `rms_excess_f213`, ...), and `multiband_candidates.csv`. A
 candidate is a `var_pipeline.py` candidate in at least two filters, or has Lomb–Scargle periods
 that agree within 1% in at least three filters and rms over twice the floor in at least two.
+`--min-period` drops short periods from that rule: in dataset Q, which observes each filter
+for 1.5 h at a time, most agreeing periods with every period allowed were 16 to 32 minutes,
+most likely from the dither pattern, so dataset Q uses `--min-period 0.03`.
+
+`var_pipeline.py` treats a catalog with no detections, which MAST serves with only an
+`image_flags` column, as an empty visit, and leaves out a visit with no star near the
+reference's. `known_variables.py` queries each catalog once for the whole field when the
+skycells fit within 1°.
 
 ## Known limits in the Kepler field
 

@@ -18,7 +18,9 @@ object within --match arcsec, and stars left over start new objects. Writes
                                     in at least 2
 
 Period agreement finds short-period variables that the von Neumann cut misses when visits are
-days apart. Periods at the edges of the var_pipeline grid (0.01 and 2 d) do not count.
+days apart. Periods at the edges of the var_pipeline grid (0.01 and 2 d) do not count, nor periods
+below --min-period; dither patterns that repeat every few exposures can give every star the same
+spurious period in each filter.
 """
 import argparse
 import pathlib
@@ -39,9 +41,9 @@ STATS = ["n", "mag", "rms", "err", "eta", "amp", "period", "power", "rms_excess"
 PERIOD_RANGE = (0.0105, 1.9)  # inside the var_pipeline Lomb-Scargle grid of 0.01-2 d
 
 
-def period_agreement(periods, tol=0.01):
+def period_agreement(periods, min_period=PERIOD_RANGE[0], tol=0.01):
     """Largest number of filters whose periods agree within tol, and their median period."""
-    p = periods[np.isfinite(periods) & (periods > PERIOD_RANGE[0]) & (periods < PERIOD_RANGE[1])]
+    p = periods[np.isfinite(periods) & (periods > max(min_period, PERIOD_RANGE[0])) & (periods < PERIOD_RANGE[1])]
     if len(p) < 2:
         return len(p), np.nan
     close = np.abs(p[:, None] / p[None, :] - 1) < tol
@@ -72,6 +74,7 @@ def main():
                     help="epochs a star needs in a filter, as a fraction of its used visits; dithers put stars in chip gaps")
     ap.add_argument("--match", type=float, default=0.15, help="cross-filter match radius (arcsec)")
     ap.add_argument("--min-bands", type=int, default=2, help="filters in which an object must be a candidate")
+    ap.add_argument("--min-period", type=float, default=PERIOD_RANGE[0], help="shortest period (d) that counts for period agreement")
     ap.add_argument("--reuse", action="store_true", help="keep per-filter results already on disk")
     args = ap.parse_args()
 
@@ -114,7 +117,7 @@ def main():
     stats["n_bands"] = stats[[f"mag_{b}" for b in res]].notna().sum(axis=1)
     stats["n_cand"] = stats[[f"cand_{b}" for b in res]].sum(axis=1)
     stats["n_excess"] = (stats[[f"rms_excess_{b}" for b in res]] > 2).sum(axis=1)
-    agree = [period_agreement(p) for p in stats[[f"period_{b}" for b in res]].values]
+    agree = [period_agreement(p, args.min_period) for p in stats[[f"period_{b}" for b in res]].values]
     stats["n_period"], stats["period"] = [a[0] for a in agree], [a[1] for a in agree]
     stats.to_parquet(args.catdir / "multiband_stats.parquet")
     cand = stats[(stats.n_cand >= args.min_bands) | ((stats.n_period >= 3) & (stats.n_excess >= 2))].copy()

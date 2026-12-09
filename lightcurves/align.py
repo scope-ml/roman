@@ -50,7 +50,11 @@ def untangent(x, y, ra0, dec0):
 def shift_peak(a, b, search=30.0, bins=300):
     """Most common offset b - a among pairs closer than `search` arcsec."""
     pairs = cKDTree(a).query_ball_point(b, r=search)
-    off = np.vstack([b[i] - a[js] for i, js in enumerate(pairs) if js])
+    off = [b[i] - a[js] for i, js in enumerate(pairs) if js]
+    if not off:
+        # No source within `search` of another: zero contrast marks the catalog as unregistered.
+        return np.zeros(2), 0.0
+    off = np.vstack(off)
     h, xe, ye = np.histogram2d(off[:, 0], off[:, 1], bins=bins, range=[[-search, search]] * 2)
     k = np.unravel_index(h.argmax(), h.shape)
     pk = np.array([(xe[k[0]] + xe[k[0] + 1]) / 2, (ye[k[1]] + ye[k[1] + 1]) / 2])
