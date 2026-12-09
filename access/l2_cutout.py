@@ -56,16 +56,28 @@ def block_rows(f, offset, dtype, shape, y0, y1):
 def cutout(obs_id, ra, dec, half, outdir):
     s = requests.Session()
     f = mast.RangeFile(mast.signed_url(f"{obs_id}_cal.asdf", s), s)
-    head = ranged(f, 0, 300000)
-    end = head.find(b"\n...\n") + 5
+    # Read the YAML tree in pieces until its end marker; some programs' trees exceed 1 MB.
+    head = b""
+    while (end := head.find(b"\n...\n")) < 0:
+        if len(head) > 20_000_000:
+            raise ValueError("no end of the ASDF tree in the first 20 MB")
+        head += ranged(f, len(head), 300000)
+    end += 5
     tail = f._tail.decode(errors="replace")
     index = [int(x[2:]) for x in tail[tail.find("#ASDF BLOCK INDEX"):].splitlines() if x.startswith("- ")]
-    with asdf.open(io.BytesIO(head[:end]), lazy_load=True, memmap=False) as af:
+    text = head[:end].decode(errors="replace")
+    # Some files store the WCS distortion coefficients in small blocks right after the tree.
+    w = text[text.find("\n    wcs: "):]
+    w = w[:re.search(r"\n {0,4}\w", w[10:]).start() + 10]
+    nblk = max((int(x) + 1 for x in re.findall(r"source: (\d+)", w)), default=0)
+    stop = end if nblk == 0 else index[nblk] if nblk < len(index) else f.size
+    if len(head) < stop:
+        head += ranged(f, len(head), stop - len(head))
+    with asdf.open(io.BytesIO(head[:stop]), lazy_load=True, memmap=False) as af:
         node = af.tree["roman"]
         wcs = node["meta"]["wcs"]
         x, y = wcs.invert(ra, dec)
         meta = node["meta"]
-        text = head[:end].decode(errors="replace")
         sources, shape = {}, None
         for k in ARRAYS:
             m = re.search(rf"\n  {k}: !core/ndarray-[\d.]+\n    source: (\d+)\n.*?shape: \[(\d+), (\d+)\]", text, re.S)
