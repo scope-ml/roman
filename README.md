@@ -6,10 +6,10 @@ commissioning data at MAST, and for writing the light curves in the format that
 
 | Folder | Contents |
 |---|---|
-| `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `mast.py` holds the MAST calls they share |
-| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `align.py` holds the registration code |
+| `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `l2_cutout.py` cuts a square around a sky position out of L2 images with range reads; `mast.py` holds the MAST calls they share |
+| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `cutout_photometry.py` measures a bright, partly saturated point source in L2 cutouts; `align.py` holds the registration code |
 | `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band or single-filter results to ZTF periodic variables, Kepler eclipsing binaries, Gaia DR3 variability classes and, with `--ogle`, OGLE-IV LMC variables |
-| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates |
+| `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure |
 
 ## Data
 
@@ -69,6 +69,37 @@ least 600 catalogs, add `--min-period 0.03` to `multiband.py`, and add `--ogle o
 (program 1055), list with `--filter f146`, keep the skycells with at least 120 visits, run
 `process_skycells.sh`, and pass the skycell folders to `known_variables.py`, which then reads
 `var_stats.parquet`.
+
+Cut SN 2026ahvu out of the 285 program 1089 images that cover it (TNS AstroNote 2026-361):
+
+```
+uv run --group images python access/l2_cutout.py cutouts 55.481296 -47.227608 $(cat l2_ids.txt)
+```
+
+where `l2_ids.txt` lists the level 2 `obs_id` values from `dbo.ObsPointing` whose `s_region`
+contains the position. A calibrated image is a 207 MB ASDF file with its arrays lz4-compressed
+in 4 MB chunks; `l2_cutout.py` reads the YAML tree for the WCS and the chunks that hold the
+cutout's rows, about 17 MB, and writes FITS files with SCI, ERR and DQ extensions and a SIP
+WCS fitted to the gwcs. Then
+
+```
+uv run --group images python lightcurves/cutout_photometry.py cutouts sn2026ahvu
+```
+
+writes the photometry of each exposure and the median per filter and epoch. Pixels flagged
+SATURATED but not DO_NOT_USE hold count rates fitted to the resultants before saturation and
+are used as they are. Where pixels saturated within the first resultant leave the core blank,
+the flux 8 to 30 pixels out is divided by the fraction of the light found there in complete
+exposures of the same filter, which varies by about 8% between epochs. The `images` dependency
+group adds `roman_datamodels`, `lz4` and `photutils`. Plot the light curve with the ATLAS
+detections in Fritz:
+
+```
+uv run python plots/lightcurve_plot.py plots/sn2026ahvu_lightcurve.csv plots/sn2026ahvu_lightcurve.png \
+    --compare plots/sn2026ahvu_atlas.csv --t0 61362.207 --title "SN 2026ahvu"
+```
+
+![SN 2026ahvu light curve](plots/sn2026ahvu_lightcurve.png)
 
 `process_skycells.sh` can run alongside `fetch_slim.py`, since it waits for each skycell's
 catalogs. `list_catalogs.py --filter f146 --window T0 T1` restricts the list to one filter and
