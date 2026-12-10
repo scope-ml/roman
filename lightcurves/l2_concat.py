@@ -33,14 +33,15 @@ def main():
         mjds = [np.load(f"{p}_lc.npz")["mjd"] for p in g]
         # Exposure times agree across detectors to well under a second
         allt = np.unique(np.round(np.concatenate(mjds), 5))
-        stats, cands, Fs, Es, Ds, off = [], [], [], [], [], 0
+        stats, cands, Fs, Es, Ds, Ps, PEs, off = [], [], [], [], [], [], [], 0
+        psf = all("PE" in np.load(f"{p}_lc.npz").files for p in g)
         for p, mjd in zip(g, mjds):
             st = pd.read_parquet(f"{p}_find.parquet")
             near = np.array([len(x) > 0 for x in tree.query_ball_point(np.c_[st.ra * cosd, st.dec] * 3600, a.radius)])
             keep = np.nonzero(near)[0]
             row = np.searchsorted(allt, np.round(mjd, 5))
             z = np.load(f"{p}_lc.npz")
-            for M, name in ((Fs, "F"), (Es, "E"), (Ds, "D")):
+            for M, name in ((Fs, "F"), (Es, "E"), (Ds, "D")) + (((Ps, "P"), (PEs, "PE")) if psf else ()):
                 full = np.full((len(allt), len(keep)), np.nan if name != "D" else 0, z[name].dtype)
                 full[row] = z[name][:, keep]
                 M.append(full)
@@ -57,7 +58,8 @@ def main():
         stats.to_parquet(f"{out}_stats.parquet")
         stats.to_parquet(f"{out}_find.parquet")
         pd.concat(cands, ignore_index=True).to_csv(f"{out}_cand.csv", index=False)
-        np.savez(f"{out}_lc.npz", F=np.hstack(Fs), E=np.hstack(Es), D=np.hstack(Ds), mjd=allt)
+        extra = dict(P=np.hstack(Ps), PE=np.hstack(PEs)) if psf else {}
+        np.savez(f"{out}_lc.npz", F=np.hstack(Fs), E=np.hstack(Es), D=np.hstack(Ds), mjd=allt, **extra)
         print(out, len(allt), "exposures,", len(stats), "stars")
 
 

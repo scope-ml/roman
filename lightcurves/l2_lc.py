@@ -8,7 +8,7 @@ the exposure with the most detections plus unmatched detections from four exposu
 in the dither pattern. Each exposure's detections are matched to them by sky position after a
 shift per detector, so a star keeps its light curve when a dither moves it to another detector,
 and each detector of each exposure gets its own zero point. Writes <out>_lc.npz (F, E, D: flux,
-error and detector per exposure and star; mjd), <out>_stats.parquet, <out>_exposures.csv and
+error and detector per exposure and star; P, PE: PSF flux and error on the same zero points; mjd), <out>_stats.parquet, <out>_exposures.csv and
 <out>_shifts.csv. A 648-exposure detector of dataset M takes about 3 min and 9.5 GB.
 """
 import argparse
@@ -36,13 +36,13 @@ def project(ra, dec, ra0, dec0):
 
 
 def read(path, flux, allow):
-    cols = ["ra_psf", "dec_psf", flux, flux + "_err", "psf_flux", "psf_flags", "image_flags"]
+    cols = ["ra_psf", "dec_psf", flux, flux + "_err", "psf_flux", "psf_flux_err", "psf_flags", "image_flags"]
     try:
         d = pq.read_table(path, columns=cols).to_pandas()
     except Exception:  # an empty catalog holds only image_flags
         return None
     d = d[((d.image_flags & ~allow) == 0) & (d[flux] > 0) & (d[flux + "_err"] > 0) & np.isfinite(d.ra_psf) & np.isfinite(d.dec_psf)]
-    return d[["ra_psf", "dec_psf", flux, flux + "_err", "psf_flux"]].to_numpy(np.float64)
+    return d[["ra_psf", "dec_psf", flux, flux + "_err", "psf_flux", "psf_flux_err"]].to_numpy(np.float64)
 
 
 def von_neumann(f):
@@ -114,6 +114,7 @@ def main():
     E = np.full((ne, ns), np.nan, np.float32)
     D = np.zeros((ne, ns), np.int8)
     P = np.full((ne, ns), np.nan, np.float32)
+    PE = np.full((ne, ns), np.nan, np.float32)
     shifts = []
     for r in t.itertuples():
         p = xy(r.cat)
@@ -130,7 +131,7 @@ def main():
         # Two detections on one star: keep the nearer
         order = np.argsort(-dist[ok])
         ii, jj = np.nonzero(ok)[0][order], idx[ok][order]
-        F[r.i, jj], E[r.i, jj], D[r.i, jj], P[r.i, jj] = r.cat[ii, 2], r.cat[ii, 3], r.det, r.cat[ii, 4]
+        F[r.i, jj], E[r.i, jj], D[r.i, jj], P[r.i, jj], PE[r.i, jj] = r.cat[ii, 2], r.cat[ii, 3], r.det, r.cat[ii, 4], r.cat[ii, 5]
         shifts.append((r.exp, r.det, d0[0], d0[1], ok.sum(), len(p)))
     # Brightest neighbour within 0.5 arcsec, as a ratio to the star, from the reference fluxes
     pairs = tree.query_pairs(0.5, output_type="ndarray")
@@ -147,7 +148,8 @@ def main():
     inconsistent = bad.mean(axis=0)
     F[bad], E[bad] = np.nan, np.nan
     keep = np.isfinite(F).mean(axis=0) >= args.min_frac
-    F, E, D, master, crowd, inconsistent = F[:, keep], E[:, keep], D[:, keep], master[keep], crowd[keep], inconsistent[keep]
+    F, E, D, P, PE = F[:, keep], E[:, keep], D[:, keep], P[:, keep], PE[:, keep]
+    master, crowd, inconsistent = master[keep], crowd[keep], inconsistent[keep]
     print(f"{keep.sum()} stars in at least {args.min_frac:.0%} of exposures", flush=True)
 
     # Zero point per exposure and detector, iterated against each star's median
@@ -165,6 +167,8 @@ def main():
                 else:
                     zp[i, D[i] == det] = np.nan
     F, E = F / zp, E / zp
+    # A neighbour that leaks into the 0.4" aperture by different amounts per exposure leaves the PSF flux clean
+    P, PE = np.where(P > 0, P, np.nan) / zp, PE / zp
     med = np.nanmedian(F, axis=0)
     mag = ZP - 2.5 * np.log10(med)
     dm = -2.5 * np.log10(np.clip(F / med, 1e-3, None))
@@ -196,7 +200,7 @@ def main():
     st.to_parquet(f"{args.out}_stats.parquet")
     exps.drop(columns="tmax").to_csv(f"{args.out}_exposures.csv")
     pd.DataFrame(shifts, columns=["exp", "det", "dx", "dy", "matched", "detected"]).to_csv(f"{args.out}_shifts.csv", index=False)
-    np.savez(f"{args.out}_lc.npz", F=F, E=E, D=D, mjd=exps.mjd.to_numpy())
+    np.savez(f"{args.out}_lc.npz", F=F, E=E, D=D, P=P, PE=PE, mjd=exps.mjd.to_numpy())
     print(" mag      n    rms   err   brms  eta")
     for lo in range(int(st.mag.min()), int(st.mag.max()) + 1):
         s = st[(st.mag >= lo) & (st.mag < lo + 1)]

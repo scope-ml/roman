@@ -4,9 +4,10 @@
     python fritz/post_l2.py out/m_picks.csv --dataset m --blocks out/m_b0 out/m_b1 --workers 3 --log posted_m.txt
 
 The table is l2_cuts.py output (ra, dec, star0, star1, cls, known, mag, period, amp, depth). Each
-star becomes a source named RomanJhhmmss.ss+ddmmss.s in --group with its light curves from both
+star becomes a source named Roman-Jhhmmss.ss+ddmmss.s (--prefix) in --group with its light curves from both
 blocks (fluxes in nJy, zero point 31.4, on --instrument), a comment that opens with the dataset
-text and the star's description, and a roman_commissioning annotation. Names already in --log are
+text and the star's description, and a roman_commissioning annotation. The comment names any other
+source within 1.5": another of our L2 stars as a neighbour, anything else as the same star. Names already in --log are
 skipped and each new post is appended, so a rerun resumes; a source left half-posted gets only its
 missing pieces. Fritz answers HTTP 429 above about three parallel workers; calls then wait and retry, as they do
 while the server cannot be reached.
@@ -27,6 +28,9 @@ import requests
 
 PHOT = (" Photometry: 0.4\" aperture fluxes from the L2 source catalogs with a zero point per detector and exposure; "
         "points where the aperture and PSF fluxes disagree by more than 0.25 mag are left out.")
+PSF = (" Photometry: PSF fluxes from the L2 source catalogs with a zero point per detector and exposure, used for this star "
+       "because a neighbour leaks into its 0.4\" aperture by different amounts in different exposures; PSF fluxes run "
+       "about 8% above the aperture ones.")
 DATASETS = {
     "m13": dict(
         program=1055, label="M13 L2",
@@ -47,9 +51,9 @@ DATASETS = {
 }
 
 
-def roman_name(ra, dec):
+def roman_name(ra, dec, prefix="Roman-J"):
     c = SkyCoord(ra, dec, unit="deg")
-    return "RomanJ" + c.to_string("hmsdms", sep="", precision=2, pad=True).replace(" ", "")[:-1]
+    return prefix + c.to_string("hmsdms", sep="", precision=2, pad=True).replace(" ", "")[:-1]
 
 
 def load_blocks(prefixes):
@@ -108,7 +112,7 @@ def call(base, s, method, path, **kw):
 
 def post_one(r, ds, args, done):
     """Create the source if needed and attach its photometry, comment and annotation."""
-    name = roman_name(r.ra, r.dec)
+    name = roman_name(r.ra, r.dec, args.prefix)
     if args.only and name != args.only:
         return name, "skipped"
     if name in done:
@@ -117,19 +121,30 @@ def post_one(r, ds, args, done):
         local.session = session()
     base, s = local.session
     t = light_curve(args.block_data, int(r.star0), int(r.star1))
-    near = call(base, s, "GET", "/api/sources", params=dict(ra=r.ra, dec=r.dec, radius=1.5 / 3600, numPerPage=10))
-    near = [x["id"] for x in near["sources"]]
-    others = [x for x in near if x != name]
+    found = call(base, s, "GET", "/api/sources", params=dict(ra=r.ra, dec=r.dec, radius=1.5 / 3600, numPerPage=10))["sources"]
+    near = [x["id"] for x in found]
+    # Our own L2 stars are distinct (picks lie at least 1" apart); any other source this close is the same star
+    # from another catalogue, such as the L3 skycells
+    others = [x for x in near if x != name and x not in args.ours]
+    neighbours = [(x["id"], 3600 * np.hypot((x["ra"] - r.ra) * np.cos(np.radians(r.dec)), x["dec"] - r.dec))
+                  for x in found if x["id"] != name and x["id"] in args.ours]
     text = ds["head"].format(name=name) + " " + r.cls
     text += f" Matches {r.known}." if r.known else " " + ds["unknown"]
     if others:
         text += f" Same star as {', '.join(others)}."
-    text += ds["tail"]
+    for other, sep in neighbours:
+        text += f" Another variable, {other}, lies {sep:.1f}\" away."
+    text += ds["tail"].replace(PHOT, PSF) if getattr(r, "flux", "") == "psf" else ds["tail"]
     ann = dict(dataset=ds["label"], program=ds["program"], mag_f146=round(float(r.mag), 3), n_points=len(t))
+    if getattr(r, "flux", "") == "psf":
+        ann["flux"] = "psf"
     for k in ("period", "amp", "depth"):
         v = getattr(r, k, "")
         if v != "":
             ann[f"{k}_f146"] = round(float(v), 5)
+    # SkyPortal fills the light curve's period box from the annotation key "period", in days
+    if "period_f146" in ann:
+        ann["period"] = ann["period_f146"]
     if r.known:
         ids = re.findall(r"OGLE-LMC-[A-Z0-9-]+|Gaia DR3 \d+", r.known)
         ann["catalog_id"] = ";".join(ids) if ids else r.known
@@ -179,6 +194,7 @@ def main():
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--limit", type=int, help="post only the first N rows")
     ap.add_argument("--log", help="file of names already posted; each new post is appended")
+    ap.add_argument("--prefix", default="Roman-J", help="source name prefix")
     args = ap.parse_args()
     ds = DATASETS[args.dataset]
     args.block_data = load_blocks(args.blocks)
@@ -187,6 +203,7 @@ def main():
     if args.limit:
         picks = picks.head(args.limit)
     done = set(open(args.log).read().split()) if args.log and os.path.exists(args.log) else set()
+    args.ours = done | {roman_name(a, b, args.prefix) for a, b in zip(picks.ra, picks.dec)}
     log = open(args.log, "a") if args.log and not args.dry_run else None
     n = 0
     with ThreadPoolExecutor(args.workers) as pool:

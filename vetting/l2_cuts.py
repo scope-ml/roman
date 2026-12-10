@@ -16,16 +16,23 @@ In dataset M this route adds 1,442 stars, mostly F146 21 to 22 with amplitudes n
 also found have his period within 2% (two more at half or twice it).
 A star that still fails is kept on a fold route if l2_find.py's folded-curve test passed in either
 block and 80% of its amplitude lies outside the first 1.5 h of each block; it is described by the
-period of that test. In dataset M this route adds 422 stars; of a random 40, by eye, 26 clearly
-vary at that period, 11 probably do and 3 jump between two flux levels. A star with a brighter
-one within 0.5" says so in its description.
-Writes the post_l2.py table: ra, dec, star0, star1, cls, known, mag, period, amp, depth, kind.
+period of that test, refined by periods.refine(), which also tells an eclipsing binary at twice that
+period from a star varying at it (column shape). In dataset M this route adds 422 stars; of a random
+40, by eye, 27 clearly vary at that period, 10 probably do and 3 jump between two flux levels. A
+star with a brighter one within 0.5" says so in its description. Light curves from l2_psf.py say which
+stars carry PSF fluxes (column flux) and which carry a neighbour's signal, which are left out.
+Writes the post_l2.py table: ra, dec, star0, star1, cls, known, mag, period, amp, depth, kind, shape, flux.
 """
 import argparse
+import sys
 
 import numpy as np
 import pandas as pd
 from astropy.timeseries import LombScargle
+
+sys.path.insert(0, __file__.rsplit("/", 1)[0])
+from periods import describe, refine  # noqa: E402
+
 
 def minima(t, sm, depth, sign):
     """Times of the extreme of each excursion beyond half the depth, excursions split by gaps over 0.02 d."""
@@ -53,21 +60,27 @@ def main():
     ap.add_argument("--fold-note", default="Selected by a folded-light-curve test and not inspected individually.",
                     help="sentence appended to descriptions of stars kept by the fold route")
     ap.add_argument("--no-fold", action="store_true", help="turn the fold route off")
+    ap.add_argument("--no-refine", action="store_true", help="describe fold-route stars by their single-sine period")
     a = ap.parse_args()
     dates = a.labels
     u = pd.read_csv(a.merged)
     blocks = []
     for p in (a.prefix0, a.prefix1):
         z = np.load(f"{p}_lc.npz")
-        blocks.append(dict(F=z["F"], mjd=z["mjd"]))
+        none = np.zeros(z["F"].shape[1], bool)
+        blocks.append(dict(F=z["F"], mjd=z["mjd"], psf=z["psf"] if "psf" in z.files else none,
+                           fold=z["fold"] if "fold" in z.files else none, leak=z["leak"] if "leak" in z.files else none))
     starts = [b["mjd"][0] for b in blocks]
     rows = []
     for r in u.itertuples():
-        T, D, cover = [], [], []
+        T, D, cover, psf, fold_psf, leak = [], [], [], False, False, False
         for k, b in enumerate(blocks):
             s = int(getattr(r, f"star{k}"))
             if s < 0:
                 continue
+            psf |= bool(b["psf"][s])
+            fold_psf |= bool(b["fold"][s])
+            leak |= bool(b["leak"][s])
             f, m = b["F"][:, s], b["mjd"]
             ok = np.isfinite(f) & (f > 0)
             if ok.sum() < 50:
@@ -75,7 +88,7 @@ def main():
             T.append(m[ok])
             D.append(-2.5 * np.log10(f[ok] / np.nanmedian(f[ok])))
             cover.append(k)
-        if not T:
+        if not T or leak:
             continue
         t, d = np.concatenate(T), np.concatenate(D)
         fr, pw = LombScargle(t, d).autopower(minimum_frequency=1.0, maximum_frequency=60, samples_per_peak=10)
@@ -107,8 +120,9 @@ def main():
                     and snr >= a.periodic_snr and aml >= 0.8 * amp):
                 ok, route = True, "periodic"
                 period, power = 1 / f1[j], float(w1[j])
-        if (not ok and not a.no_fold and str(getattr(r, "fold_ok", "")) == "True" and r.kind != "flare"
-                and aml >= 0.8 * amp):
+        # A star on PSF fluxes passes the folded-curve test on those, not on the aperture fluxes
+        fold_ok = fold_psf if psf else str(getattr(r, "fold_ok", "")) == "True"
+        if not ok and not a.no_fold and fold_ok and r.kind != "flare" and aml >= 0.8 * amp:
             ok, route = True, "fold"
             period, power = float(r.ls_period), float(r.ls_power)
         if not ok:
@@ -118,6 +132,9 @@ def main():
         where = " and ".join(dates[k] for k in cover)
         ktype = str(r.known_type) if isinstance(r.known, str) and r.known else ""
         pulsator = any(x in ktype.lower() for x in ("rrlyr", "cep", "dsct", "rr", "lpv"))
+        shape = ""
+        if route == "fold" and not pulsator and not a.no_refine:
+            period, shape, _ = refine(T, D, period)
         if ktype and kind != "var":
             # A catalogued variable's dip or rise is part of its known variability, not a separate event
             ext = f"fades by up to {depth:.2f} mag" if kind == "dip" else f"brightens by up to {flare:.2f} mag"
@@ -138,6 +155,8 @@ def main():
                        f"eclipse candidate (light curve on {where}).")
             else:
                 cls = f"Dips up to {depth:.2f} mag deep, an eclipse candidate (light curve on {where})."
+        elif shape:
+            cls = describe(amp, period, shape, where)
         elif period > 0.9:
             cls = f"Varies by {amp:.2f} mag peak to peak on time scales longer than about a day (light curve on {where})."
         elif pulsator:
@@ -147,7 +166,7 @@ def main():
             cls = (f"Varies by {amp:.2f} mag peak to peak; the strongest Lomb-Scargle peak is at {period:.4f} d, so the "
                    f"period is {period:.4f} d or, for an eclipsing binary, {2 * period:.4f} d (light curve on {where}).")
         if getattr(r, "crowd", 0) >= 1:
-            cls += ' A brighter star lies within 0.5" and shares the aperture.'
+            cls += ' A brighter star lies within 0.5".' if psf else ' A brighter star lies within 0.5" and shares the aperture.'
         cls += " " + {"periodic": a.periodic_note, "fold": a.fold_note}.get(route, a.note)
         known = ""
         if isinstance(r.known, str) and r.known:
@@ -160,7 +179,8 @@ def main():
                          star1=int(r.star1) if 1 in cover else -1, cls=cls, known=known, mag=r.mag,
                          period=round(period, 6) if kind == "var" and period <= 0.9 else "",
                          amp=round(amp, 4) if kind != "dip" else "", depth=round(depth, 4) if kind == "dip" else "",
-                         kind=kind, kinds=r.kinds, snr=round(snr, 1), power=round(power, 3), route=route))
+                         kind=kind, kinds=r.kinds, snr=round(snr, 1), power=round(power, 3), route=route, shape=shape,
+                         flux="psf" if psf else "aperture"))
     o = pd.DataFrame(rows)
     o.to_csv(a.out, index=False)
     print(len(u), "merged,", len(o), "pass;", o.route.value_counts().to_dict(), ";", o.kind.value_counts().to_dict(), ";",

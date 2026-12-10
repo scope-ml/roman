@@ -222,15 +222,17 @@ uv run python vetting/l2_blend.py out/m_b0
 uv run python vetting/l2_blend.py out/m_b1
 uv run python crossmatch/l2_known.py known_m.csv 80.1835 -69.5507 --radius 0.5 --ogle ogle --gaia
 uv run python crossmatch/l2_merge.py out/m out/m_b0 out/m_b1 --known known_m.csv --centre 80.1835 -69.5507 --per-page 0
-uv run python vetting/l2_cuts.py out/m.csv out/m_b0 out/m_b1 out/m_picks.csv --labels "Nov 17" "Nov 29 to 30"
-uv run python plots/l2_grid.py out/m_picks.csv out/m_picks out/m_b0 out/m_b1 8
+uv run python vetting/l2_cuts.py out/m.csv out/m_b0 out/m_b1 out/m_picks_aperture.csv --labels "Nov 17" "Nov 29 to 30"
+uv run python vetting/l2_psf.py out/m.csv out/m_b0 out/m_b1 out/m_best --picks out/m_picks_aperture.csv --keep-aperture vetting/m_keep_aperture.csv
+uv run python vetting/l2_cuts.py out/m.csv out/m_best_b0 out/m_best_b1 out/m_picks.csv --labels "Nov 17" "Nov 29 to 30"
+uv run python plots/l2_grid.py out/m_picks.csv out/m_picks out/m_best_b0 out/m_best_b1 8
 ```
 
 and post them to Fritz group 2111 (Roman Commissioning Variables) with a SkyPortal token in the
 environment:
 
 ```
-SKYPORTAL_URL=https://fritz.science SKYPORTAL_TOKEN=... uv run python fritz/post_l2.py out/m_picks.csv --dataset m --blocks out/m_b0 out/m_b1 --workers 3 --log posted_m.txt
+SKYPORTAL_URL=https://fritz.science SKYPORTAL_TOKEN=... uv run python fritz/post_l2.py out/m_picks.csv --dataset m --blocks out/m_best_b0 out/m_best_b1 --workers 3 --log posted_m.txt
 ```
 
 The M13 blocks are MJD 61315.1675 to 61316 and 61348.474 to 61350. Each fits in memory with all
@@ -274,15 +276,59 @@ near 0.07 mag; of 46 checked by eye, 45 vary at that period, and 65 of the 68 th
 period search also found have his period within 2% (two more at half or twice it). Of a random 30
 of the stars the periodic test in `l2_find.py` added to either route, 28 vary at their period.
 A folded route keeps 422 more that pass the folded test in either block; of a random 40, by eye,
-26 clearly vary at the listed period, 11 probably do and 3 jump between two flux levels. At power
+27 clearly vary at the listed period, 10 probably do and 3 jump between two flux levels. At power
 0.2 and a folded peak to peak of 10 times its uncertainty, 15 of a random 40 were constant or such
-artifacts. Of the 122 stars that Atal's search found, that we lacked and that look real by eye,
-the pipeline now keeps 41, along with 2 of 43 that look plausible, 1 of 18 that look constant and
-none of 19 that jump between two levels. The 76 flares that pass were checked by eye: 22 went to
-Fritz as flares, 25 as variables and 29 not at all. Fritz group 2111 holds 11,083 dataset M
-stars, posted with `--dataset m`: 8,974 on 2026-12-09, then on 2026-12-10 1,214 from the periodic
-route, 253 that the periodic test added and 642 more, 421 of them on the folded route and 116 of
-the rest with a brighter star within 0.5″. The 19 M13 variables went with `--dataset m13`.
+artifacts. `vetting/periods.py` refines the period of the 405 folded-route stars that OGLE-IV does
+not list as pulsators: a 3-harmonic fit within 15% of the single-sine period P1 on the block with
+more points, then a 6-harmonic fit near 2 P1 when that block covers at least 1.4 cycles of it. It
+sorts them by shape. For 18, alternate minima at 2 P1 differ by an F-test of the odd harmonics and
+by at least 5 sigma at the two minima; they are posted as eclipsing binaries at 2 P1. By eye, 11
+are eclipsing binaries with minima of different depth, 1 is one with equal minima, 2 jump between
+two flux levels and 4 are unclear. For 144 the
+star spends at most 0.4 of the cycle fainter than its mid level, so the minima are narrow; they
+are posted as eclipsing binary candidates at 2 P1, or P1 if only one eclipse per orbit shows.
+Fourteen brighten faster than they fade, as pulsating stars do, and 229 are close to sinusoidal;
+both keep P1. Atal's search gives P1 for 14 of the 16 narrow-minimum stars it shares with ours;
+for 25 of the other 38 shared stars the refined period lies within 2% of his, with a median
+difference of 0.4% against 0.6% for the single-sine period. Of the 122 stars that Atal's search
+found, that we lacked and that look real by eye, the pipeline now keeps 41, along with 2 of 43
+that look plausible, 1 of 18 that look constant and none of 19 that jump between two levels. The
+76 flares that pass were checked by eye: 22 went to Fritz as flares, 25 as variables and 29 not
+at all. Fritz group 2111 holds 11,083 dataset M stars, posted with `--dataset m`: 8,974 on
+2026-12-09, then on 2026-12-10 1,214 from the periodic route, 253 that the periodic test added
+and 642 more, 421 of them on the folded route and 116 of the rest with a brighter star within
+0.5″. The comments and annotations of the 421 folded-route stars now carry the refined period,
+with its shape in the annotation key `period_shape`. A comment names another of our L2 stars
+within 1.5″ as a neighbour, and any other source that close as the same star. The 19 M13
+variables went with `--dataset m13`.
+
+In crowded parts of dataset M a neighbour inside the 0.4″ aperture leaks into it by different
+amounts from exposure to exposure, which splits a light curve into offset groups. `l2_lc.py`
+therefore also saves the PSF fluxes and errors on the same zero points, and `l2_psf.py` switches a
+pick to them when its PSF scatter about a 9-point running median is under 0.7 of the aperture's in
+some block and under 0.8 over both blocks. On WFI01 at F146 22 to 23 the point-to-point scatter is
+0.015 mag in PSF flux against 0.12 mag in the aperture; at F146 18 to 19 the two agree, and PSF
+fluxes run about 8% above the aperture ones. Of the 11,112 picks, 2,445 switch. A neighbour's signal
+can pass the folded test in the aperture, so each switched star's PSF light curve takes it again,
+with power of at least 0.15 and a folded peak to peak at least 8 times its uncertainty: of the 62
+folded-route stars that switch, these keep 21 of the 24 that still vary in PSF flux by eye and 3 of
+the 38 that are constant or jump between two levels, where the original thresholds keep 4 of the
+24. A neighbour's signal can also leak into the PSF fit, leaving a copy of about a quarter of it in
+step with the aperture signal. `l2_psf.py` flags a switched star whose Nov 29 to 30 PSF light curve
+(Nov 17 when it lacks one) keeps less than half the aperture's variation, both folded at the PSF
+period and as the spread of its running median; on 45 switched stars checked by eye this flags 30
+of the 31 leaks and 1 of the 11 that vary themselves, and `vetting/m_leak_eye.csv` corrects those
+two. It flags 156 switched stars, 124 of which also fail the cuts on PSF fluxes, and `l2_cuts.py`
+leaves them out. `l2_cuts.py` on the new light curves keeps 10,908 stars, 2,227 of them on PSF
+fluxes. Of the 186 switched stars that fail the cuts, 14 still vary in PSF flux by eye and keep their
+aperture fluxes (`vetting/m_keep_aperture.csv`); the other 172 vary by less than half as much in PSF
+flux (163) or by eye show little of the aperture signal (9). With the 32 leaks, 204 stars take most
+of their variation from a neighbour. On 2026-12-10 the 2,219 posted stars on PSF fluxes got PSF
+photometry, a comment with the new description and the annotation key `flux` in Fritz group 2111
+and orcus group 107, and the 191 posted neighbour cases got PSF photometry, a comment saying so and
+the annotation key `variability_from_neighbour`. The same day the sources on Fritz and orcus were renamed from
+`RomanJhhmmss.ss+ddmmss.s` to `Roman-Jhhmmss.ss+ddmmss.s` in the database, with the old names kept
+as aliases.
 
 ## Known limits in the Kepler field
 
