@@ -5,6 +5,8 @@
 Runs on an l2_concat.py prefix after l2_quality.py. Keeps every candidate row in
 <prefix>_cand_all.csv with columns blend (row of the neighbour, or -1), blend_r and pass, and
 writes the rows that also pass the flip and roughness cuts to <prefix>_cand.csv for l2_merge.py.
+A star that passed l2_find.py's folded-curve test (fold_ok) skips the roughness cut, which fast
+pulsators and eclipses fail.
 """
 import argparse
 import os
@@ -47,7 +49,8 @@ def main():
                 blend[j], blend_r[j] = n, cc
     c["blend"], c["blend_r"] = blend, blend_r
     event = c.kind != "var"
-    c["pass"] = (blend < 0) & (c.rough_x < a.rough) & (~event | (c.flip < a.flip))
+    fold_ok = c["fold_ok"].fillna(False).astype(bool) if "fold_ok" in c else False
+    c["pass"] = (blend < 0) & ((c.rough_x < a.rough) | fold_ok) & (~event | (c.flip < a.flip))
     c.to_csv(allp, index=False)
     c[c["pass"]].to_csv(f"{a.prefix}_cand.csv", index=False)
     print(a.prefix, len(c), "candidates;", (blend >= 0).sum(), "blends;", (c.rough_x >= a.rough).sum(), "rough;",

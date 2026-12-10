@@ -247,17 +247,42 @@ stars of S/N above 50, and leaves out points where the 0.4″ aperture and PSF f
 more than 0.25 mag, which removes pixels flipping between two levels and deblends that change
 with the pointing. `l2_find.py` removes each star's median per 0.05″ cell of pointing offset,
 since the Nov 17 block of dataset M dithers at random by up to 0.6″ and Nov 29 to 30 repeats 26
-pointings, then flags dips and flares in bins of 10 exposures and variables by binned rms and
-von Neumann η. `l2_quality.py` scores how often a dip or flare returns to baseline inside the
-event (flip) and the scatter about a 9-point running median (rough_x); `l2_blend.py` drops
-candidates with flip of 0.08 or more, rough_x of 3 or more, or a neighbour within 2.5″ on the
+pointings, then flags dips and flares in bins of 10 exposures, variables by binned rms and von
+Neumann η, and periodic stars: Lomb-Scargle power of at least 0.4 on one grid of 1 to 60 cycles
+a day, at a period giving at least two cycles in the block, and a smoothed amplitude at least 3
+times the point-to-point noise. The periodic test adds 1,038 dataset M candidates to the 30,744
+of the other tests, mostly variables of 0.05 to 0.2 mag that the binned rms misses and
+eclipsing binaries and RR Lyrae stars whose fast edges fail the outlier test. Fainter periodic
+stars reach powers of only 0.25 to 0.4, so a star with power of at least 0.25 also counts as
+periodic when its light curve folded at that period has a peak to peak at least 18 times its
+uncertainty, scatters about the folded curve by at most 1.3 times the point-to-point noise,
+repeats in both halves of the block when the period is under a quarter of it, and peaks at a
+period few other stars on the detector share: about 180 stars a detector peak near 4.45 h, and
+more at 12 to 28 h. Periodic stars stay candidates when a brighter star lies within 0.5″. These
+add 223 and 77 rows, for 32,082 candidate rows and 19,511 distinct stars. `l2_quality.py` scores
+how often a dip or flare returns to baseline inside the event (flip) and the scatter about a
+9-point running median (rough_x); `l2_blend.py` drops candidates with flip of 0.08 or more,
+rough_x of 3 or more unless they pass the folded test (237 do), or a neighbour within 2.5″ on the
 same detector whose light curve correlates with r above 0.6 and changes by more flux, which
 removes blends and the crosstalk copies of bright stars, at about 1.6% of their flux change.
-`l2_cuts.py` then keeps 9,003 of the 18,567 merged dataset M candidates. On WFI02 candidates labelled
+`l2_cuts.py` then keeps 9,248 of the 19,511 merged dataset M candidates. On WFI02 candidates labelled
 by eye these cuts keep 41 of 44 real variables and 2 of 31 artifacts, and about 52 of 60 picks on
-WFI13 look clear. The 76 flares that pass were checked by eye: 22 went to Fritz as flares, 25 as
-variables and 29 not at all, so 8,974 stars went to Fritz on 2026-12-09 with `--dataset m`; the
-19 M13 variables went with `--dataset m13`.
+WFI13 look clear. It keeps 1,442 more on a periodic route: Lomb-Scargle power of at least 0.4 on
+Nov 29 to 30 alone at a period giving at least two cycles there, power of at least 0.3 over both
+blocks and an amplitude at least 3 times the noise. These are mostly F146 21 to 22 with amplitudes
+near 0.07 mag; of 46 checked by eye, 45 vary at that period, and 65 of the 68 that Atal Agrawal's
+period search also found have his period within 2% (two more at half or twice it). Of a random 30
+of the stars the periodic test in `l2_find.py` added to either route, 28 vary at their period.
+A folded route keeps 422 more that pass the folded test in either block; of a random 40, by eye,
+26 clearly vary at the listed period, 11 probably do and 3 jump between two flux levels. At power
+0.2 and a folded peak to peak of 10 times its uncertainty, 15 of a random 40 were constant or such
+artifacts. Of the 122 stars that Atal's search found, that we lacked and that look real by eye,
+the pipeline now keeps 41, along with 2 of 43 that look plausible, 1 of 18 that look constant and
+none of 19 that jump between two levels. The 76 flares that pass were checked by eye: 22 went to
+Fritz as flares, 25 as variables and 29 not at all. Fritz group 2111 holds 11,083 dataset M
+stars, posted with `--dataset m`: 8,974 on 2026-12-09, then on 2026-12-10 1,214 from the periodic
+route, 253 that the periodic test added and 642 more, 421 of them on the folded route and 116 of
+the rest with a brighter star within 0.5″. The 19 M13 variables went with `--dataset m13`.
 
 ## Known limits in the Kepler field
 
