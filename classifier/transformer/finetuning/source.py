@@ -1,4 +1,4 @@
-"""Configure imports from the external, unmodified src_v2 directory."""
+"""Configure imports from the pretraining code directory (pretraining/)."""
 
 import importlib
 import sys
@@ -14,10 +14,10 @@ def configure_src(path=None):
     global _SOURCE
     source = (
         Path(path) if path is not None
-        else Path(__file__).resolve().parent.parent / "src_roman_pre"
+        else Path(__file__).resolve().parent.parent / "pretraining"
     ).resolve()
     if not source.is_dir():
-        raise FileNotFoundError(f"src_v2 directory does not exist: {source}")
+        raise FileNotFoundError(f"pretraining code directory does not exist: {source}")
     for name in _MODULES:
         module = sys.modules.get(name)
         filename = getattr(module, "__file__", None)

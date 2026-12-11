@@ -12,8 +12,8 @@ Pretraining predicts hidden parts of each light curve, and the mixture over cand
 
 | Folder / file | What it is |
 |---|---|
-| `src_roman_pre/` | pretraining code (adapted from the DP2 pretraining code) |
-| `src_roman_ft/` | fine-tuning and classification code (adapted from the DP2 fine-tuning code) |
+| `pretraining/` | pretraining code (adapted from the DP2 pretraining code) |
+| `finetuning/` | fine-tuning and classification code (adapted from the DP2 fine-tuning code) |
 | `build_cache_roman.py` | builds the training cache from the Roman light curves and our MCA periods |
 | `build_cache_roman_b.py` | the same, for any list of candidate periods (scores optional) |
 | `make_side_table_roman.py` | galactic latitude and (optional) Gaia parallax per object |
@@ -59,6 +59,6 @@ Our period runs:
 ## Labels
 
 Fine-tuning reads a labels CSV with columns `oid` (= rid, from the cache's `ids.parquet`), `label`, `field`, `period`.
-- **Classes** (`src_roman_ft/taxonomy_default.json`): EW, EA, EB, RRab, RRc, DSCT, RSCVn, nonvar, AGN and YSO; parent-only labels Eclipsing and RR; Cepheid held out.
+- **Classes** (`finetuning/taxonomy_default.json`): EW, EA, EB, RRab, RRc, DSCT, RSCVn, nonvar, AGN and YSO; parent-only labels Eclipsing and RR; Cepheid held out.
 - **`field`:** M 0, Q 1, M13 2, Kepler 3.
 

@@ -70,7 +70,7 @@ def parser():
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--grad-checkpoint", action="store_true")
     p.add_argument("--no-pretrain", action="store_true")
-    p.add_argument("--src", default=str(Path(__file__).resolve().parent.parent / "src_roman_pre"))
+    p.add_argument("--src", default=str(Path(__file__).resolve().parent.parent / "pretraining"))
     p.add_argument("--device")
     return p
 

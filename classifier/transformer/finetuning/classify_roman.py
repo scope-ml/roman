@@ -1,7 +1,7 @@
-"""Classify every object of the Roman cache with ONE fine-tuned model (src_roman_ft.train best.pt).
+"""Classify every object of the Roman cache with ONE fine-tuned model (finetuning.train best.pt).
 Writes OUT/classify_task_NNNN.parquet: rid, key, n_points, p_<leaf> (softmax over the leaves), predicted leaf, its
 probability, and the model's top period. Objects are split into --ntasks contiguous slices (array job).
-Run from roman/classifier: python -m src_roman_ft.classify_roman --model RUN/best.pt --cache CACHE --out OUT
+Run from roman/classifier: python -m finetuning.classify_roman --model RUN/best.pt --cache CACHE --out OUT
     [--side-table SIDE] [--task K --ntasks N]"""
 import argparse
 import functools
@@ -53,7 +53,7 @@ def main(argv=None):
     p.add_argument("--batch", type=int, default=64)
     p.add_argument("--workers", type=int, default=6)
     p.add_argument("--amp", action="store_true")
-    p.add_argument("--src", default=str(Path(__file__).resolve().parent.parent / "src_roman_pre"))
+    p.add_argument("--src", default=str(Path(__file__).resolve().parent.parent / "pretraining"))
     args = p.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

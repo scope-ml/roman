@@ -22,5 +22,5 @@ export OMP_NUM_THREADS=8
 export PYTHONPATH=/fred/oz480/aagrawal/umn/scope-ml
 cd /fred/oz480/aagrawal/roman/classifier
 nvidia-smi --query-gpu=name --format=csv,noheader
-python -m src_roman_ft.classify_roman --model /fred/oz480/aagrawal/roman/classifier/runs/roman_ft_20261211/fold0/best.pt --cache /fred/oz480/aagrawal/roman/classifier/cache_roman_20261211 \
+python -m finetuning.classify_roman --model /fred/oz480/aagrawal/roman/classifier/runs/roman_ft_20261211/fold0/best.pt --cache /fred/oz480/aagrawal/roman/classifier/cache_roman_20261211 \
     --out /fred/oz480/aagrawal/roman/classifier/classify_roman_20261211 --task $SLURM_ARRAY_TASK_ID --ntasks 8 --amp

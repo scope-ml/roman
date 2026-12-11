@@ -9,7 +9,7 @@ Roman pretraining cache, one shard per task of roman_full_tasks_20261210.csv (ar
 
 Per task: reads Prof. Coughlin's SCOPE light-curve table for that skycell and id range (READ ONLY), prepared like our Roman
 period search (psfFlux > 0, psfFluxErr > 0, scope's _flux_to_mag, F062..F213), and the task's MCA top-50 candidates and
-scores (full_mca_20261210/mca_task_NNNN.parquet). Each object becomes one cache entry through src_roman_pre's build_object
+scores (full_mca_20261210/mca_task_NNNN.parquet). Each object becomes one cache entry through pretraining's build_object
 with the settings of the best DP2 model's cache (cache_fullA: spike filter 1 mag, no magnitude transform, no scaling, exact
 duplicate periods removed, >= 20 points) EXCEPT the 5-minute cadence filter, which is OFF (Roman samples every 2-11 min;
 it would drop 82% of Q's points). Errors are kept (used only with --use-errors).
@@ -33,7 +33,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "src_roman_pre"))
+sys.path.insert(0, str(HERE / "pretraining"))
 sys.path.insert(0, "/fred/oz480/aagrawal/umn/scope-ml")
 from build_cache import _write_shard, dataset_sha256  # noqa: E402
 from dataset import BANDS, build_object  # noqa: E402

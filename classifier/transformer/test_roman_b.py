@@ -16,7 +16,7 @@ import pandas as pd
 import torch
 
 HERE = Path(__file__).resolve().parent
-PRE = HERE / "src_roman_pre"
+PRE = HERE / "pretraining"
 sys.path.insert(0, str(PRE))
 from build_cache import _write_shard  # noqa: E402
 from dataset import BANDS, SIDE_DIM, build_object, collate, normalize_batch  # noqa: E402
@@ -121,21 +121,21 @@ ck = torch.load(RUN / "pre" / "best.pt", map_location="cpu", weights_only=False)
 assert ck["args"]["use_errors"] is True and any(k.endswith("err_proj.weight") for k in ck["model"])
 print("pretraining: 1 epoch OK, error channel saved in the checkpoint")
 
-run([sys.executable, "-m", "src_roman_ft.train", "--table", RUN / "labels.csv", "--cache", cache, "--pretrained",
+run([sys.executable, "-m", "finetuning.train", "--table", RUN / "labels.csv", "--cache", cache, "--pretrained",
      RUN / "pre" / "best.pt", "--out", RUN / "ft", "--fold", 0, "--seed", 0, "--epochs", 1, "--batch", 8, "--workers", 0,
      "--device", "cpu", "--side-table", RUN / "side.parquet", "--use-parallax", "--use-latitude"], HERE)
 ft = torch.load(RUN / "ft" / "best.pt", map_location="cpu", weights_only=False)
 assert ft["model_config"]["use_colours"] and ft["model_config"]["use_parallax"] and ft["model_config"]["use_latitude"]
 print("fine-tuning: 1 epoch OK (colours, parallax, latitude on)")
 
-run([sys.executable, "-m", "src_roman_ft.train", "--table", RUN / "labels.csv", "--cache", cache, "--pretrained",
+run([sys.executable, "-m", "finetuning.train", "--table", RUN / "labels.csv", "--cache", cache, "--pretrained",
      RUN / "pre" / "best.pt", "--out", RUN / "ft_default", "--fold", 0, "--seed", 0, "--epochs", 1, "--batch", 8,
      "--workers", 0, "--device", "cpu", "--split-file", RUN / "labels.roman_random.splits.json"], HERE)
 d = torch.load(RUN / "ft_default" / "best.pt", map_location="cpu", weights_only=False)["model_config"]
 assert d["use_colours"] and not d["use_parallax"] and not d["use_latitude"], d
 print("fine-tuning defaults: colours ON, parallax OFF, latitude OFF - OK")
 
-run([sys.executable, "-m", "src_roman_ft.classify_roman", "--model", RUN / "ft" / "best.pt", "--cache", cache,
+run([sys.executable, "-m", "finetuning.classify_roman", "--model", RUN / "ft" / "best.pt", "--cache", cache,
      "--out", RUN / "classify", "--side-table", RUN / "side.parquet", "--workers", 0], HERE)
 c = pd.read_parquet(RUN / "classify" / "classify_task_0000.parquet")
 assert len(c) == 90 and c.key.notna().all() and np.allclose(c[[x for x in c.columns if x.startswith("p_") and x != "p_pred"]].sum(1), 1, atol=1e-4)
