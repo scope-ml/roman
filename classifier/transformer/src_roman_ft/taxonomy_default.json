@@ -1,0 +1,20 @@
+{
+  "leaves": {
+    "EW": ["periodic", "eclipsing"],
+    "EA": ["periodic", "eclipsing"],
+    "EB": ["periodic", "eclipsing"],
+    "RRab": ["periodic", "RR"],
+    "RRc": ["periodic", "RR"],
+    "DSCT": ["periodic", "DSCT"],
+    "RSCVn": ["periodic", "RSCVn"],
+    "nonvar": ["nonvar", "nonvar"],
+    "AGN": ["aperiodic", "AGN"],
+    "YSO": ["aperiodic", "YSO"]
+  },
+  "parent_only": {
+    "Eclipsing": ["periodic", "eclipsing"],
+    "RR": ["periodic", "RR"]
+  },
+  "holdout": ["Cyclotron", "DAV", "Flaring", "Cepheid", "CV"],
+  "periodic_level1": "periodic"
+}
