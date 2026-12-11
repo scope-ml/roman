@@ -437,6 +437,21 @@ type, which the eye labels did not use. It runs in SCOPE's environment, which ha
 scikit-learn. `export_l2_scope.py --all-stars` writes all 261,475 dataset M stars, 10,000 to a
 file with `--stars-per-file`, since `generate-features-rubin` reads a whole file into memory.
 
+Over five folds the classifier gives the eye label for 88.9% of 16,791 stars, with a macro F1 of
+0.85 over the seven main classes (EA, EB, EW, sinusoidal, sawtooth, long timescale and
+non-variable) and 0.69 with the 40 ccd artifacts and 239 periodic stars included; it calls 0.5% of
+the labelled variables and 1.1% of the non-variable sample the other way. Its errors follow the eye
+labels' own uncertainty: macro F1 is 0.78 on high-confidence labels, 0.60 on medium and 0.41 on
+low, and medium-confidence labels account for 513 of the 621 stars traded between EW and
+sinusoidal. Against OGLE-IV, 86.7% of the 1,681 matches get a class that agrees with their OGLE
+type, the same share as the eye labels: 98.7% of the δ Scuti stars, 90.1% of the RR Lyrae stars and
+80.8% of the eclipsing binaries. The binaries it calls long timescale have a median OGLE period of
+4.0 d, beyond the span of a block, and the 50 RR Lyrae stars it calls long timescale have only the
+0.29 d of Nov 17; the eye labels call 80% and 90% of them long timescale too. The features with the
+most weight are the Fourier-fit power at the best period (`family_best_f1_power`, `f1_power_MHF`,
+`f1_power_LS`), then the relative harmonic amplitudes and the MHF period. Over 16,801 stars, the
+features took 51 min on 8 cores, about 0.18 s per star.
+
 ```
 uv run python classifier/training_set.py eyelabels/m_eye_labels.csv out/m_picks.csv out/m out/m.csv stars.csv
 uv run python lightcurves/export_l2_scope.py out/m_best train.parquet --stars stars.csv
