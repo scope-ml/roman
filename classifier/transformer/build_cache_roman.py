@@ -1,0 +1,132 @@
+"""Roman pretraining cache, one shard per task of roman_full_tasks_20261210.csv (array job), then --finalize.
+
+Per task: reads Prof. Coughlin's SCOPE light-curve table for that skycell and id range (READ ONLY), prepared like our Roman
+period search (psfFlux > 0, psfFluxErr > 0, scope's _flux_to_mag, F062..F213), and the task's MCA top-50 candidates and
+scores (full_mca_20261210/mca_task_NNNN.parquet). Each object becomes one cache entry through pretraining's build_object
+with the settings of the best DP2 model's cache (cache_fullA: spike filter 1 mag, no magnitude transform, no scaling, exact
+duplicate periods removed, >= 20 points) EXCEPT the 5-minute cadence filter, which is OFF (Roman samples every 2-11 min;
+it would drop 82% of Q's points). Errors are kept (used only with --use-errors).
+
+Integer id (the model needs int64): rid = task * 100000 + diaObjectId (diaObjectId < 53,013 everywhere; task = one skycell
+and id range), so the same object always gets the same rid. ids_NNNN.parquet maps rid -> key, dataset, ra, dec.
+
+Writes OUT/shard_NNNN.npz, OUT/counts_NNNN.json, OUT/ids_NNNN.parquet, OUT/mca_NNNN.npz. A task whose shard exists is skipped.
+--finalize writes OUT/meta.json, OUT/ids.parquet and the MCA score table OUT/mca_scores.npz (oid = rid; per object, the
+candidates sorted by period, higher score first among equal periods, as make_mca_scores_full.py did for DP2).
+Usage: python build_cache_roman.py OUT TASK_ID   |   python build_cache_roman.py OUT --finalize"""
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pyarrow.parquet as pq
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "pretraining"))
+sys.path.insert(0, "/fred/oz480/aagrawal/umn/scope-ml")
+from build_cache import _write_shard, dataset_sha256  # noqa: E402
+from dataset import BANDS, build_object  # noqa: E402
+from scope.surveys.rubin import _flux_to_mag  # noqa: E402
+
+TASKS = "/fred/oz480/aagrawal/roman/roman_full_tasks_20261210.csv"
+MCA = "/fred/oz480/aagrawal/roman/full_mca_20261210/mca_task_{:04d}.parquet"
+R = "/fred/oz480/mcoughli/roman/roman_release_files"
+FILES = {"M": R + "/scope/roman_m_{c}_f146.parquet", "Q": R + "/q/scope/roman_q_{c}.parquet",
+         "Kepler": R + "/kepler/scope/roman_kepler_{c}.parquet", "M13": R + "/m13/scope/roman_m13_{c}_f146.parquet"}
+OPTIONS = dict(min_points=20, spike_floor=1.0, min_cadence_minutes=None, mag_transform=None, scale_kind="none",
+               period_merge="exact")
+RID_STRIDE = 100_000
+
+
+def build_task(out, tid):
+    shard = out / f"shard_{tid:04d}.npz"
+    if shard.exists():
+        print(f"{shard} exists - skipped")
+        return
+    task = pd.read_csv(TASKS).set_index("task").loc[tid]
+    m = pq.read_table(MCA.format(tid), columns=["key", "mca_P", "mca_S"]).to_pandas()
+    cands = {k: (np.asarray(p, np.float64), np.asarray(s, np.float64)) for k, p, s in zip(m.key, m.mca_P, m.mca_S)
+             if p is not None and len(p)}
+    d = pq.read_table(FILES[task.dataset].format(c=task.skycell),
+                      columns=["diaObjectId", "band", "expMidptMJD", "psfFlux", "psfFluxErr", "ra", "dec"],
+                      filters=[("diaObjectId", ">=", int(task.id_lo)), ("diaObjectId", "<", int(task.id_hi))]).to_pandas()
+    d = d[(d.psfFlux > 0) & (d.psfFluxErr > 0) & d.band.isin(BANDS)]
+    objects, ids, mca_rows = [], [], []
+    skipped = {"no_candidates": 0, "too_few_points": 0}
+    for oid, x in d.groupby("diaObjectId", sort=True):
+        key = f"{task.dataset}:{task.skycell}:{oid}"
+        if key not in cands:
+            skipped["no_candidates"] += 1
+            continue
+        mag, err = _flux_to_mag(x.psfFlux.to_numpy(float), x.psfFluxErr.to_numpy(float))
+        rid = tid * RID_STRIDE + int(oid)
+        rows = pd.DataFrame({"diaObjectId": rid, "mjd": x.expMidptMJD.to_numpy(float), "band": x.band.to_numpy(),
+                             "mag": mag, "err": err})
+        P, S = cands[key]
+        obj = build_object(rows, P, **OPTIONS)
+        if obj is None:
+            skipped["too_few_points"] += 1
+            continue
+        objects.append(obj)
+        ids.append((rid, key, task.dataset, float(np.median(x.ra)), float(np.median(x.dec)), len(obj["t"])))
+        ok = np.isfinite(P) & (P > 0) & np.isfinite(S)
+        p32, s32 = P[ok].astype(np.float32), S[ok].astype(np.float32)
+        o = np.lexsort((-s32, p32))
+        mca_rows.append((rid, p32[o], s32[o]))
+    if objects:
+        _write_shard(out / f"partial_shard_{tid:04d}.npz", objects)
+    counts = {"objects": len(objects), "points": int(sum(len(o["t"]) for o in objects)),
+              "periods": int(sum(len(o["periods"]) for o in objects)), "skipped_by_reason": skipped}
+    pd.DataFrame(ids, columns=["rid", "key", "dataset", "ra", "dec", "n_points"]).to_parquet(out / f"ids_{tid:04d}.parquet",
+                                                                                             index=False)
+    np.savez(out / f"mca_{tid:04d}.npz", oid=np.array([r[0] for r in mca_rows], np.int64),
+             counts=np.array([len(r[1]) for r in mca_rows], np.int64),
+             period=np.concatenate([r[1] for r in mca_rows]) if mca_rows else np.empty(0, np.float32),
+             score=np.concatenate([r[2] for r in mca_rows]) if mca_rows else np.empty(0, np.float32))
+    (out / f"counts_{tid:04d}.json").write_text(json.dumps(counts))
+    if objects:  # the shard appears last, so an existing shard means a complete task
+        (out / f"partial_shard_{tid:04d}.npz").rename(shard)
+    print(f"task {tid}: {task.dataset} {task.skycell} -> {counts}", flush=True)
+
+
+def finalize(out):
+    n_tasks = len(pd.read_csv(TASKS))
+    missing = [t for t in range(n_tasks) if not (out / f"counts_{t:04d}.json").exists()]
+    assert not missing, f"{len(missing)} tasks not built yet, e.g. {missing[:10]}"
+    tot = {"objects": 0, "points": 0, "periods": 0}
+    skipped = {"no_candidates": 0, "too_few_points": 0}
+    for t in range(n_tasks):
+        c = json.loads((out / f"counts_{t:04d}.json").read_text())
+        for k in tot:
+            tot[k] += c[k]
+        for k in skipped:
+            skipped[k] += c["skipped_by_reason"][k]
+    shards = sorted(out.glob("shard_*.npz"))
+    ids = pd.concat([pd.read_parquet(out / f"ids_{t:04d}.parquet") for t in range(n_tasks)], ignore_index=True)
+    assert ids.rid.is_unique and len(ids) == tot["objects"]
+    ids.to_parquet(out / "ids.parquet", index=False)
+    oids, counts, per, sco = [], [], [], []
+    for t in range(n_tasks):
+        with np.load(out / f"mca_{t:04d}.npz") as z:
+            oids.append(z["oid"]); counts.append(z["counts"]); per.append(z["period"]); sco.append(z["score"])
+    counts = np.concatenate(counts)
+    np.savez(out / "mca_scores.npz", oid=np.concatenate(oids), offsets=np.concatenate([[0], np.cumsum(counts)]).astype(np.int64),
+             period=np.concatenate(per), score=np.concatenate(sco))
+    meta = {"format_version": 1, "created_utc": datetime.now(timezone.utc).isoformat(), "dataset_sha256": dataset_sha256(),
+            "parameters": {**OPTIONS, "rid": "task * 100000 + diaObjectId"},
+            "inputs": {"tasks": TASKS, "mca": MCA, "light_curves": FILES},
+            "counts": {**tot, "skipped_objects": int(sum(skipped.values())), "skipped_by_reason": skipped,
+                       "shards": len(shards)}}
+    (out / "meta.json").write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n")
+    print(json.dumps(meta["counts"]))
+
+
+if __name__ == "__main__":
+    OUT = Path(sys.argv[1])
+    OUT.mkdir(parents=True, exist_ok=True)
+    if sys.argv[2] == "--finalize":
+        finalize(OUT)
+    else:
+        build_task(OUT, int(sys.argv[2]))
