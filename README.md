@@ -336,15 +336,20 @@ Claude (AI) labelled by eye, on 2026-12-10, 10,801 of the 10,908 dataset M picks
 flares and 44 others) and 66 stars that switched to PSF fluxes and then left the picks.
 `eyelabels/m_eye_labels.csv` holds one row per star: the source name, the
 sheet set, sheet and panel, F146, the flux used, a class in the SCoPe light-curve taxonomy, a
-confidence, the period in hours that the label stands for and a note. The same labels are on orcus
-group 107 as classifications with origin `claude eye-label 2026-12-10` (ml, probability 0.9, 0.7 or
-0.5 for high, medium or low confidence, without votes) and an annotation `roman_eye_2026_12_10`.
+confidence, the period in hours that the label stands for, a note, any intrinsic classes, and for
+the 304 stars tested for blending the PSF to aperture amplitude ratio and the blend probability. The
+same labels are on orcus group 107 as classifications with origin `claude eye-label 2026-12-10` (ml,
+probability 0.9, 0.7 or 0.5 for high, medium or low confidence, without votes) and an annotation
+`roman_eye_2026_12_10`. Beside the shape class, 1,693 stars carry an intrinsic SCoPe class: the OGLE
+δ Scuti (221), RR Lyrae (498 ab, 231 c, 20 d), Cepheid (4 F, 13 overtone) and type II Cepheid (2 BL Her,
+4 W Virginis) matches at 0.9, and the uncatalogued δ Scuti (675), RR Lyrae (11) and Cepheid (14)
+candidates at 0.5.
 
 | Sheets | Stars | Selection | Labels |
 |---|---|---|---|
-| dip | 2,193 | cuts-route dips | 1,948 EA, 126 EB, 32 EW, 67 blend, 20 other |
-| per | 1,111 | periodic route without a label | 863 sinusoidal, 54 sawtooth, 76 EA, EB or EW at twice the period, 37 blend, 81 other |
-| cut | 7,170 | other cuts-route variables, flares left out | 2,497 sinusoidal, 1,080 long timescale, 1,020 EW, 910 EA, 833 sawtooth, 455 EB, 203 blend, 172 other |
+| dip | 2,193 | cuts-route dips | 2,007 EA, 128 EB, 33 EW, 3 blend, 22 other |
+| per | 1,111 | periodic route without a label | 884 sinusoidal, 54 sawtooth, 91 EA, EB or EW, 82 other |
+| cut | 7,170 | other cuts-route variables, flares left out | 2,581 sinusoidal, 1,107 EW, 1,085 long timescale, 919 EA, 838 sawtooth, 461 EB, 179 other |
 | psf, ap, fold | 393 | stars switched to PSF fluxes and folded-route stars | from the PSF review |
 
 Each sheet holds ten stars with four plots each. A dip sheet shows the light curve with a running
@@ -359,10 +364,36 @@ cuts-route stars 400 at a time from `eyelabels/brief.md`.
 `eyelabels/clean_notes.py` then holds the notes to what the sheets and the catalogues support. A
 note comparing the Nov 17 level with Nov 29 to 30 says that level is not comparable; notes naming
 another panel go, since the stars that share a period are 5 to 48 arcmin apart and share it
-through the Lomb-Scargle frequency grid. "delta Scuti candidate" stays only brighter than F146 22,
-where OGLE's LMC δ Scuti stars lie (20.1 to 21.8, 5th to 95th percentile), and "RR Lyrae
-candidate" only at F146 18.8 to 20.6 (OGLE: 19.3 to 20.05), unless OGLE lists the star as that
-type. A fainter sinusoid with a period of 2.5 h or more adds "could be EW at 2P".
+through the Lomb-Scargle frequency grid. "RR Lyrae candidate" stays only at F146 18.8 to 20.6 (OGLE:
+19.3 to 20.05), unless OGLE lists the star as an RR Lyrae.
+
+`eyelabels/variable_types.py` sets the δ Scuti tags from the light curve's shape and period, whatever
+the magnitude, for the 2,932 tagged stars that OGLE does not list as δ Scuti. It measures the
+fraction of the cycle spent brightening (0.33 for OGLE's δ Scuti, 0.50 for a sinusoid) and whether
+alternate cycles differ at twice the period in the 21 h of Nov 29 to 30, which a pulsator at P cannot
+do. A sawtooth (rise fraction under 0.4) with a period under 6 h, or any shape under 2.5 h (too
+short for a contact binary at 2P), stays a "delta Scuti candidate": 676 stars, among them 108 of
+the 1,338 fainter than F146 22, and 211 of the 221 OGLE δ Scuti pass the same test. Of the 203 stars
+whose halves differ at 2P, checked by eye, 121 read "unequal halves at 2P, EW more likely"; the
+other 82, noise or low amplitude, join the 2,053 symmetric sinusoids that the light curve cannot
+place, and all 2,135 read "delta Scuti or EW at 2P". Their note adds whether the star lies on the δ Scuti
+period-luminosity relation, within 1 mag of slope −2.89 through OGLE's δ Scuti (387 stars), or below
+it (1,748): a δ Scuti 2 mag under the relation would need about 2 mag of F146 extinction, and the
+stars below it continue the sequence of stars labelled EW.
+
+`eyelabels/blends.py` tests the 304 dip, periodic and cuts stars that were labelled blend because the
+PSF light curve varied less than the aperture one. It fits the star's aperture variation and measures
+the same shape in the PSF flux: a star that varies itself sits at the centre of its PSF and gives the
+same fractional amplitude in both (median ratio 1.03 for 150 OGLE variables), while light from an
+unresolved or misassigned neighbour enters the aperture more than the PSF fit. The 304 give a median
+of 0.24. 296 stay blends, with the class blend beside their shape class at 0.9 (ratio under 0.5 at
+3σ, 260 stars), 0.7 (under 0.8, 31) or 0.5 (near 0.8 or too noisy to tell, 5). For 15 of them a
+catalogued star 3 to 30 arcsec away carries the same variation more strongly, 13 of them labelled
+stars themselves, and the note names it. Three vary as much in PSF flux as in aperture flux (ratios
+1.06 to 1.18) and lose the blend class. In five more, all Nov 17 only, the same fade or step shows
+in 10 to 349 stars within 30 arcsec: these are labelled ccd artifact. Helpers labelled the shapes of
+the 304 from their aperture light curves (`eyelabels/brief_blend.md`): 105 sinusoidal, 102 EW,
+66 EA, 8 EB and 15 others among the 296 blends.
 
 The catalogue matches bear the labels out. Of the dips, 131 of the 134 OGLE eclipsing binaries are
 labelled EA, EB or EW. Of the periodic stars, the seven OGLE δ Scuti and two RRc stars are labelled
@@ -376,9 +407,17 @@ Fifteen cuts-route stars were never posted as sources and have labels only in th
 uv run python eyelabels/sheets.py var out/m_picks.csv out/m_best out/m cut_names.txt eye/cut --sheets 0 180
 uv run python eyelabels/merge.py cut eye labels_part_*.csv
 uv run python eyelabels/clean_notes.py cut eye out/m_picks.csv > changed.txt
+uv run python eyelabels/variable_types.py measure eye out/m_picks.csv out/m_best shape_stats.csv
+uv run python eyelabels/variable_types.py retag eye out/m_picks.csv shape_stats.csv --not-unequal eye/not_unequal.txt > retagged.txt
+uv run python eyelabels/blends.py measure eye out/m_picks.csv out/m out/m
+uv run python eyelabels/sheets.py var out/m_picks.csv out/m_best out/m eye/blend_shape/var_names.txt eye/blend_shape/var
+uv run python eyelabels/sheets.py dip out/m_picks.csv out/m_best out/m eye/blend_shape/dip_names.txt eye/blend_shape/dip
+uv run python eyelabels/blends.py merge eye eye/blend_shape > relabelled.txt
 uv run python eyelabels/ogle_check.py cut eye out/m_picks.csv
 SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py cut eye --shard 0 6 --skip eye/cut_not_on_orcus.txt
 SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py cut eye --update-notes changed.txt
+SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py cut eye --relabel relabelled_cut.txt
+SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py types eye --shard 0 3 --names delta_scu_posted.txt
 uv run python eyelabels/table.py eye eyelabels/m_eye_labels.csv
 ```
 

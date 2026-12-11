@@ -45,8 +45,8 @@ One row per star, six comma-separated fields, no header:
   - "RR Lyrae candidate" for sawtooth with amplitude of about 0.2 mag or more and P of 8 to 20 h, or
     sinusoidal with amplitude 0.1 mag or more at 6 to 10 h, in stars of F146 18.8 to 20.6 (*)
     (OGLE's LMC RR Lyrae lie at F146 19.3 to 20.05); "too faint for RR Lyrae" when that shape is at F146 21 or fainter.
-  - "delta Scuti candidate" for sinusoidal or sawtooth with P under 6 h brighter than F146 22; "too faint for
-    delta Scuti" at F146 22 or fainter, adding "could be EW at 2P" for a sinusoid with P of 2.5 h or more (*).
+  - "delta Scuti candidate" for sinusoidal or sawtooth with P under 6 h; `variable_types.py retag` later
+    keeps it or replaces it from the light curve's shape and period (*).
   - "Cepheid candidate" for a sawtooth or smooth variation longer than a day in a star of F146 18 or brighter.
   - "Nov 17 only" or "Nov 29 to 30 only" when only one block has data.
   - "Nov 17 out of phase" only when the blue points clearly follow their own curve offset in phase.
