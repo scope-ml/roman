@@ -13,14 +13,12 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.distributed as dist
-from torch.nn.parallel import DistributedDataParallel
-from torch.utils.data import DataLoader, Sampler, Subset
-
 from cached_dataset import CachedLightCurveDataset
 from dataset import LightCurveDataset, collate
 from masking import block_mask as night_mask  # Roman: time blocks scaled to the span (masking.py)
 from pretrain import PretrainModel
-
+from torch.nn.parallel import DistributedDataParallel
+from torch.utils.data import DataLoader, Sampler, Subset
 
 METRIC_KEYS = (
     "loss",

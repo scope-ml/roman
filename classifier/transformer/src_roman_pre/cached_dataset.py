@@ -3,9 +3,8 @@ import json
 from pathlib import Path
 
 import numpy as np
-from torch.utils.data import Dataset
-
 from dataset import SIDE_DIM
+from torch.utils.data import Dataset
 
 
 class CachedLightCurveDataset(Dataset):

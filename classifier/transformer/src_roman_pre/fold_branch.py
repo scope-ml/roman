@@ -2,12 +2,10 @@
 import math
 
 import torch
+from cnn_encoder import CircularCNNEncoder
 from torch import nn
 from torch.nn import functional as F
 from torch.utils.checkpoint import checkpoint
-
-from cnn_encoder import CircularCNNEncoder
-
 
 
 def error_input(batch):

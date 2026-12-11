@@ -1,4 +1,5 @@
-"""COPY of build_cache_roman.py made generic in the candidate periods: any list of periods works. --cands = per-task parquet path containing {task} (default: our MCA output); --period-col = the list column of periods,
+"""COPY of build_cache_roman.py made generic in the candidate periods: any list of
+periods works. --cands = per-task parquet path containing {task} (default: our MCA output); --period-col = the list column of periods,
 best first; --score-col = the list column of scores, or "none" = scores from the rank (rank 1 -> 0, rank 2 -> -1, ...), so the
 ranking target prefers the top of the list. Examples: our MCA (the default, mca_P / mca_S); our Lomb-Scargle top 50:
   --cands /fred/oz480/aagrawal/roman/full_step1_20261210/task_{task:04d}.parquet --period-col LS --score-col none

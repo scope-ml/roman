@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 import multiprocessing as mp
-import os
 import shutil
 from collections import Counter
 from datetime import datetime, timezone
@@ -13,9 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
-
 from dataset import BANDS, PERIOD_COLUMN, _filter_points, build_object
-
 
 _CANDIDATES = None
 _BUILD_OPTIONS = None

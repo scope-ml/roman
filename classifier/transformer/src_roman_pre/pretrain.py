@@ -3,14 +3,12 @@
 
 import math
 
+import numpy as np
 import torch
-from torch import nn
-
 from dataset import normalize_batch
 from fold_branch import FoldBranch
+from torch import nn
 from unfolded_branch import UnfoldedBranch
-
-import numpy as np
 
 # target temperature on MCA's score scale (top-2 gap median 0.7, top-5 2.1): option --mca-tau (pilot value was 0.5)
 

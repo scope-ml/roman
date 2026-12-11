@@ -15,18 +15,27 @@ from torch.utils.data import DataLoader
 
 try:
     from .data import (
-        FinetuneDataset, SideInputs, collate_finetune, fit_standardisation,
-        make_splits, partition_for_run, read_labels,
+        FinetuneDataset,
+        SideInputs,
+        collate_finetune,
+        fit_standardisation,
+        make_splits,
+        partition_for_run,
+        read_labels,
     )
     from .losses import HierarchicalLoss
-    from .model import FinetuneModel
-    from .model import load_pretrained
+    from .model import FinetuneModel, load_pretrained
     from .source import configure_src, initialise_worker, source_module
     from .taxonomy import Taxonomy
 except ImportError:
     from data import (
-        FinetuneDataset, SideInputs, collate_finetune, fit_standardisation,
-        make_splits, partition_for_run, read_labels,
+        FinetuneDataset,
+        SideInputs,
+        collate_finetune,
+        fit_standardisation,
+        make_splits,
+        partition_for_run,
+        read_labels,
     )
     from losses import HierarchicalLoss
     from model import FinetuneModel, load_pretrained

@@ -1,13 +1,12 @@
 # dataset.py
+import re
 from glob import glob
 from pathlib import Path
-import re
 
 import numpy as np
 import pandas as pd
 import torch
 from torch.utils.data import Dataset
-
 
 BANDS = ("f062", "f087", "f106", "f129", "f146", "f158", "f184", "f213")  # Roman WFI filters
 SIDE_DIM = 2 * (len(BANDS) - 1) + 1  # colours, missing-colour flags, log amplitude = 15

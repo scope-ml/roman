@@ -5,10 +5,10 @@ fine-tuning by default (--use-parallax, --use-latitude). Usage: python make_side
 import sys
 from pathlib import Path
 
+import astropy.units as u
 import numpy as np
 import pandas as pd
 from astropy.coordinates import SkyCoord
-import astropy.units as u
 
 IDS, OUT = sys.argv[1], Path(sys.argv[2])
 assert not OUT.exists(), OUT
