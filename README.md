@@ -7,11 +7,12 @@ commissioning data at MAST, and for writing the light curves in the format that
 | Folder | Contents |
 |---|---|
 | `access/` | `list_catalogs.py` lists the per-visit skycell catalogs of Roman programs from MAST's CAOM TAP service; `fetch_slim.py` reads only the light-curve columns of those catalogs with HTTP range requests; `fetch_catalogs.py` downloads whole catalogs; `l2_cutout.py` cuts a square around a sky position out of L2 images with range reads; `mast.py` holds the MAST calls they share; with `--level 2`, `list_catalogs.py` lists the per-exposure L2 catalogs |
-| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `cutout_photometry.py` measures a bright, partly saturated point source in L2 cutouts; `forced_photometry.py` measures aperture flux at a fixed position in L2 cutouts; `align.py` holds the registration code; `l2_lc.py`, `l2_find.py`, `l2_detector.sh` and `l2_concat.py` build light curves from the L2 exposure catalogs and find candidates in them |
+| `lightcurves/` | `var_pipeline.py` registers the visits of one skycell in one filter, removes a zero-point map per visit and computes variability statistics; `export_scope.py` writes the light curves as a SCOPE input table; `export_l2_scope.py` writes L2 light curves in the same layout; `process_skycells.sh` runs both on each skycell once its catalogs are on disk; `multiband.py` runs `var_pipeline.py` per filter and matches stars across filters; `cutout_photometry.py` measures a bright, partly saturated point source in L2 cutouts; `forced_photometry.py` measures aperture flux at a fixed position in L2 cutouts; `align.py` holds the registration code; `l2_lc.py`, `l2_find.py`, `l2_detector.sh` and `l2_concat.py` build light curves from the L2 exposure catalogs and find candidates in them |
 | `crossmatch/` | `ogle_match.py` matches the statistics to the OGLE-IV LMC variable-star catalogs; `known_variables.py` matches multi-band or single-filter results to ZTF periodic variables, Kepler eclipsing binaries, Gaia DR3 variability classes and, with `--ogle`, OGLE-IV LMC variables; `l2_known.py` collects the known variables around a field centre and `l2_merge.py` joins the L2 candidates of two blocks and matches them to those |
 | `vetting/` | `catalog_checks.py` compares each variable candidate with nearby constant stars, the other stars of its skycell and its duplicates in other skycells; `dip_timing.py` shows when a field's candidates dip; `l2_dip_cutouts.py` cuts L2 images over a candidate's dips without a MAST query; `l2_differential.py` measures the candidate against the stars beside it in those cutouts; `q_vetted.csv` lists the eight dataset Q candidates that passed; `l2_quality.py`, `l2_blend.py` and `l2_cuts.py` score the L2 candidates, test them for blends and apply the posting cuts |
 | `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure; the L2 differential photometry of the vetted dataset Q candidates, per exposure and summarised, and its figure; `l2_grid.py`, which plots both blocks of the L2 candidates |
 | `fritz/` | `post_l2.py`, which posts the selected L2 variables with their light curves to a Fritz group |
+| `classifier/` | `training_set.py`, which pairs the dataset M eye labels with a sample of non-variable stars; `train_baseline.py`, which trains XGBoost on their SCOPE features and scores it against the eye labels and OGLE |
 
 ## Data
 
@@ -419,6 +420,29 @@ SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/
 SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py cut eye --relabel relabelled_cut.txt
 SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py types eye --shard 0 3 --names delta_scu_posted.txt
 uv run python eyelabels/table.py eye eyelabels/m_eye_labels.csv
+```
+
+## Baseline classifier
+
+`classifier/training_set.py` takes the eye-labelled stars of dataset M and 6,000 stars more than
+1" from every candidate, drawn to match the labelled stars in F146 and in whether Nov 29 to 30
+covers them; each labelled star keeps its eye class, its `blends.py` blend probability and the
+OGLE-IV type of a catalogue match. `lightcurves/export_l2_scope.py` writes their L2 light curves in
+SCOPE's DP2 layout, and SCOPE's `generate-features-rubin --release roman` computes the features,
+with a cap of 48 cycles per day that keeps the 23.5 min dither period and the exposure spacing out
+of the period search; the shortest eye-labelled period is 0.79 h. `classifier/train_baseline.py`
+trains XGBoost on the features, predicts each star with the fold model that did not train on it,
+and scores the predictions against the eye labels and, for the OGLE matches, against the OGLE
+type, which the eye labels did not use. It runs in SCOPE's environment, which has XGBoost and
+scikit-learn. `export_l2_scope.py --all-stars` writes all 261,475 dataset M stars, 10,000 to a
+file with `--stars-per-file`, since `generate-features-rubin` reads a whole file into memory.
+
+```
+uv run python classifier/training_set.py eyelabels/m_eye_labels.csv out/m_picks.csv out/m out/m.csv stars.csv
+uv run python lightcurves/export_l2_scope.py out/m_best train.parquet --stars stars.csv
+ROMAN_DATA_PATH=train.parquet generate-features-rubin --release roman --all-objects --doCPU --max-freq 48 --dirname features --filename train
+python classifier/train_baseline.py stars.csv features/train.parquet clf
+uv run python lightcurves/export_l2_scope.py out/m_best roman_m_l2_f146.parquet --all-stars out/m --stars-per-file 10000
 ```
 
 ## Known limits in the Kepler field
