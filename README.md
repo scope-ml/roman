@@ -330,6 +330,58 @@ the annotation key `variability_from_neighbour`. The same day the sources on Fri
 `RomanJhhmmss.ss+ddmmss.s` to `Roman-Jhhmmss.ss+ddmmss.s` in the database, with the old names kept
 as aliases.
 
+## Eye labels of dataset M
+
+Claude (AI) labelled by eye, on 2026-12-10, 10,801 of the 10,908 dataset M picks (all but the 63
+flares and 44 others) and 66 stars that switched to PSF fluxes and then left the picks.
+`eyelabels/m_eye_labels.csv` holds one row per star: the source name, the
+sheet set, sheet and panel, F146, the flux used, a class in the SCoPe light-curve taxonomy, a
+confidence, the period in hours that the label stands for and a note. The same labels are on orcus
+group 107 as classifications with origin `claude eye-label 2026-12-10` (ml, probability 0.9, 0.7 or
+0.5 for high, medium or low confidence, without votes) and an annotation `roman_eye_2026_12_10`.
+
+| Sheets | Stars | Selection | Labels |
+|---|---|---|---|
+| dip | 2,193 | cuts-route dips | 1,948 EA, 126 EB, 32 EW, 67 blend, 20 other |
+| per | 1,111 | periodic route without a label | 863 sinusoidal, 54 sawtooth, 76 EA, EB or EW at twice the period, 37 blend, 81 other |
+| cut | 7,170 | other cuts-route variables, flares left out | 2,497 sinusoidal, 1,080 long timescale, 1,020 EW, 910 EA, 833 sawtooth, 455 EB, 203 blend, 172 other |
+| psf, ap, fold | 393 | stars switched to PSF fluxes and folded-route stars | from the PSF review |
+
+Each sheet holds ten stars with four plots each. A dip sheet shows the light curve with a running
+median, a 4 h zoom on the deepest point with the other flux in orange (aperture for a star on PSF
+fluxes, PSF otherwise), the fold at the best box-least-squares period and its periodogram. The
+other sheets show the light curve, the fold at the Lomb-Scargle period with the other flux in
+orange, the fold at twice that period and the periodogram. Each block is normalised to its own
+median, so an eclipse or part of a cycle in the 7 h of Nov 17 can move its baseline against Nov 29
+to 30 in the plot, and a real offset between the visits does not show. Helpers labelled the 7,170
+cuts-route stars 400 at a time from `eyelabels/brief.md`.
+
+`eyelabels/clean_notes.py` then holds the notes to what the sheets and the catalogues support. A
+note comparing the Nov 17 level with Nov 29 to 30 says that level is not comparable; notes naming
+another panel go, since the stars that share a period are 5 to 48 arcmin apart and share it
+through the Lomb-Scargle frequency grid. "delta Scuti candidate" stays only brighter than F146 22,
+where OGLE's LMC δ Scuti stars lie (20.1 to 21.8, 5th to 95th percentile), and "RR Lyrae
+candidate" only at F146 18.8 to 20.6 (OGLE: 19.3 to 20.05), unless OGLE lists the star as that
+type. A fainter sinusoid with a period of 2.5 h or more adds "could be EW at 2P".
+
+The catalogue matches bear the labels out. Of the dips, 131 of the 134 OGLE eclipsing binaries are
+labelled EA, EB or EW. Of the periodic stars, the seven OGLE δ Scuti and two RRc stars are labelled
+δ Scuti or RR Lyrae candidates, with periods within 1% of OGLE's. Of the cuts-route stars, 664 of
+the 739 OGLE RR Lyrae and 199 of the 204 δ Scuti stars are labelled sawtooth or sinusoidal (434 of
+569 and 201 of 204 within 5% of the catalogue period), and 404 of the 529 eclipsing binaries EA, EB
+or EW; 84 of the 111 others with a period have OGLE periods over 1.2 d, longer than the data span.
+Fifteen cuts-route stars were never posted as sources and have labels only in the table.
+
+```
+uv run python eyelabels/sheets.py var out/m_picks.csv out/m_best out/m cut_names.txt eye/cut --sheets 0 180
+uv run python eyelabels/merge.py cut eye labels_part_*.csv
+uv run python eyelabels/clean_notes.py cut eye out/m_picks.csv > changed.txt
+uv run python eyelabels/ogle_check.py cut eye out/m_picks.csv
+SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py cut eye --shard 0 6 --skip eye/cut_not_on_orcus.txt
+SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python eyelabels/post_orcus.py cut eye --update-notes changed.txt
+uv run python eyelabels/table.py eye eyelabels/m_eye_labels.csv
+```
+
 ## Known limits in the Kepler field
 
 In each filter the scatter rises toward bright stars: in F146 it is 1.3% at magnitude 21, 2% at
