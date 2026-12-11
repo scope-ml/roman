@@ -8,7 +8,7 @@ EYE_DIR holds labels.csv (sheet_file, panel, light_curve_class, confidence, peri
 0.9, 0.7 or 0.5 for high, medium or low confidence, marked ml and without the poster's vote, and an annotation
 with the class, confidence, sheet, panel and note; for per and cut also the period in hours, twice the posted one
 when the label's period is "alternative". Reruns skip what is posted. --shard K N posts every Nth label from the
-Kth, so N runs can share the list; --skip leaves out stars that are not sources in the group. --update-notes
+Kth, so N runs can share the list (orcus allows about three); --skip leaves out stars that are not sources in the group. --update-notes
 rewrites the note of posted annotations that differ from labels.csv, for every label or the panels in
 PANELS_FILE.
 """
@@ -34,20 +34,29 @@ def session():
 
 
 def call(base, s, method, path, **kw):
-    for wait in (2, 4, 8, 16, 32, 60, 120, 240):
+    waits = iter((2, 4, 8, 16, 32, 60, 120, 240))
+    n429 = 0
+    while True:
         try:
             r = s.request(method, base + path, timeout=120, **kw)
         except requests.exceptions.RequestException:
-            time.sleep(wait)
+            r = None
+        # nginx rate-limits per client without Retry-After; a short fixed wait keeps parallel runs at the limit,
+        # where growing waits leave them idle
+        if r is not None and r.status_code == 429 and n429 < 400:
+            n429 += 1
+            time.sleep(1.5)
             continue
-        if r.status_code in (429, 500, 502, 503, 504):
+        if r is None or r.status_code in (500, 502, 503, 504):
+            wait = next(waits, None)
+            if wait is None:
+                raise RuntimeError(f"{method} {path}: still failing")
             time.sleep(wait)
             continue
         out = r.json()
         if out.get("status") != "success":
             raise RuntimeError(f"{method} {path}: {str(out)[:300]}")
         return out.get("data")
-    raise RuntimeError(f"{method} {path}: still failing")
 
 
 def main():
