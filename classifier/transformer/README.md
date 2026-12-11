@@ -16,7 +16,6 @@ Pretraining predicts hidden parts of each light curve, and the mixture over cand
 | `src_roman_ft/` | fine-tuning and classification code (adapted from the DP2 fine-tuning code) |
 | `build_cache_roman.py` | builds the training cache from the Roman light curves and our MCA periods |
 | `build_cache_roman_b.py` | the same, for any list of candidate periods (scores optional) |
-| `make_labels_roman.py` | fine-tuning labels from our catalogue cross-match (OGLE-IV, VSX, ZTF, Gaia DR3/DR4) |
 | `make_side_table_roman.py` | galactic latitude and (optional) Gaia parallax per object |
 | `test_roman_b.py` | synthetic end-to-end test |
 
@@ -51,16 +50,15 @@ Our period runs:
 |---|---|
 | `test_roman_b.sbatch` | synthetic test of the whole chain (CPU, minutes) |
 | `cache_roman.sbatch` | builds the cache: array of 1,115 tasks (CPU) |
-| `cache_roman_finalize.sbatch` | writes the cache metadata, the MCA score table, the labels and the side table |
+| `cache_roman_finalize.sbatch` | writes the cache metadata, the MCA score table and the side table |
 | `pretrain_roman_smoke.sbatch` | 1 GPU, 20,000 objects, 1 epoch, to measure speed |
 | `pretrain_roman.sbatch` | full pretraining, 4 A100s, 20 epochs |
-| `finetune_roman.sbatch` | 5 folds, 100 epochs each |
+| `finetune_roman.sbatch` | 5 folds, 100 epochs each; the labels CSV is its argument |
 | `classify_roman.sbatch` | classifies every object with the fold-0 model |
 
 ## Labels
 
-The labels table is a CSV with columns `oid` (= rid), `label`, `field`, `period`.
+Fine-tuning reads a labels CSV with columns `oid` (= rid, from the cache's `ids.parquet`), `label`, `field`, `period`.
 - **Classes** (`src_roman_ft/taxonomy_default.json`): EW, EA, EB, RRab, RRc, DSCT, RSCVn, nonvar, AGN and YSO; parent-only labels Eclipsing and RR; Cepheid held out.
 - **`field`:** M 0, Q 1, M13 2, Kepler 3.
 
-Labels from Orcus can be appended in the same format.
