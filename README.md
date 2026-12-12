@@ -456,6 +456,14 @@ features took 51 min on 8 cores, about 0.18 s per star.
 orcus: every class with probability of at least 0.1, in the SCoPe taxonomy, marked ml, with origin
 "scope xgboost baseline 2026-12-11" and without the poster's vote.
 
+`classifier/disagreements.py` reads the group back from orcus and lists the stars whose eye-label
+class differs from the baseline's most probable class, with links to orcus and Fritz and the net
+votes on each label, so a rerun shows which stars have been reviewed.
+`classifier/label_disagreements.csv` is its output for Dec 12: 1,791 of the 10,770 stars that carry
+both labels. Priority 1 holds the 171 stars where a high-confidence eye label meets a baseline
+probability of at least 0.7, led by EW against sinusoidal (47), EB against EW (45) and EA against
+EB (41); over the whole list EW against sinusoidal accounts for 618.
+
 `classifier/predict.py` applies a trained model to a feature table and writes each star's predicted
 class and class probabilities; it runs in SCOPE's environment too. The features must come from the
 same light curves as the training features. Atal's features for dataset M use one observing block
@@ -479,6 +487,7 @@ uv run python lightcurves/export_l2_scope.py out/m_best train.parquet --stars st
 ROMAN_DATA_PATH=train.parquet generate-features-rubin --release roman --all-objects --doCPU --max-freq 48 --dirname features --filename train
 python classifier/train_baseline.py stars.csv features/train.parquet clf
 SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python classifier/post_predictions.py clf/predictions.csv --shard 0 3
+SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python classifier/disagreements.py classifier/label_disagreements.csv --predictions clf/predictions.csv
 uv run python lightcurves/export_l2_scope.py out/m_best roman_m_l2_f146.parquet --all-stars out/m --stars-per-file 10000
 python classifier/predict.py clf roman_M_features.parquet predictions_all.csv
 uv run python classifier/vet_local.py predictions_all.csv roman_m_l2_f146_stars.csv out/m_best out/m picks.csv picks_local.csv
