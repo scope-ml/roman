@@ -12,7 +12,7 @@ commissioning data at MAST, and for writing the light curves in the format that
 | `vetting/` | `catalog_checks.py` compares each variable candidate with nearby constant stars, the other stars of its skycell and its duplicates in other skycells; `dip_timing.py` shows when a field's candidates dip; `l2_dip_cutouts.py` cuts L2 images over a candidate's dips without a MAST query; `l2_differential.py` measures the candidate against the stars beside it in those cutouts; `q_vetted.csv` lists the eight dataset Q candidates that passed; `l2_quality.py`, `l2_blend.py` and `l2_cuts.py` score the L2 candidates, test them for blends and apply the posting cuts |
 | `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure; the L2 differential photometry of the vetted dataset Q candidates, per exposure and summarised, and its figure; `l2_grid.py`, which plots both blocks of the L2 candidates |
 | `fritz/` | `post_l2.py`, which posts the selected L2 variables with their light curves to a Fritz group |
-| `classifier/` | `training_set.py`, which pairs the dataset M eye labels with a sample of non-variable stars; `train_baseline.py`, which trains XGBoost on their SCOPE features and scores it against the eye labels and OGLE; `predict.py`, which applies a trained model to a feature table; `post_predictions.py`, which posts its predictions to a SkyPortal group |
+| `classifier/` | `training_set.py`, which pairs the dataset M eye labels with a sample of non-variable stars; `train_baseline.py`, which trains XGBoost on their SCOPE features and scores it against the eye labels and OGLE; `predict.py`, which applies a trained model to a feature table; `vet_local.py`, which tests its picks against the quiet stars around them and against brighter neighbours; `post_predictions.py`, which posts its predictions to a SkyPortal group |
 
 ## Data
 
@@ -464,6 +464,15 @@ the same baseline retrained on his features gives it for 88.9% out of fold. Over
 the retrained model calls 17,370 variable, 6,645 of them outside the eye-labelled set.
 `post_predictions.py --origin` posts such predictions under the name of the model that made them.
 
+`classifier/vet_local.py` checks picks against two sources of false variability. Crowded star
+clusters in dataset M drift together on Nov 17: around 05:21:21 -69:28:25 the stars the model
+calls non-variable change by a median 0.064 mag over the block, against 0.012 mag a few arcminutes
+away. A pick is shared when its smoothed trend follows the median of those quiet stars within 30"
+and 1 mag, and it leaks when a brighter-varying star on the same detector within 2.5" correlates
+with it. Of the 1,601 posted Nov 17-only stars, 12 are shared; of the 721 Nov 17-only picks held
+back for a period near 3.4 h (the longest a 7.1 h block allows, so any slow trend lands there),
+152 are shared and 269 leak.
+
 ```
 uv run python classifier/training_set.py eyelabels/m_eye_labels.csv out/m_picks.csv out/m out/m.csv stars.csv
 uv run python lightcurves/export_l2_scope.py out/m_best train.parquet --stars stars.csv
@@ -472,6 +481,7 @@ python classifier/train_baseline.py stars.csv features/train.parquet clf
 SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python classifier/post_predictions.py clf/predictions.csv --shard 0 3
 uv run python lightcurves/export_l2_scope.py out/m_best roman_m_l2_f146.parquet --all-stars out/m --stars-per-file 10000
 python classifier/predict.py clf roman_M_features.parquet predictions_all.csv
+uv run python classifier/vet_local.py predictions_all.csv roman_m_l2_f146_stars.csv out/m_best out/m picks.csv picks_local.csv
 ```
 
 ## Known limits in the Kepler field
