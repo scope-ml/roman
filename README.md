@@ -12,7 +12,7 @@ commissioning data at MAST, and for writing the light curves in the format that
 | `vetting/` | `catalog_checks.py` compares each variable candidate with nearby constant stars, the other stars of its skycell and its duplicates in other skycells; `dip_timing.py` shows when a field's candidates dip; `l2_dip_cutouts.py` cuts L2 images over a candidate's dips without a MAST query; `l2_differential.py` measures the candidate against the stars beside it in those cutouts; `q_vetted.csv` lists the eight dataset Q candidates that passed; `l2_quality.py`, `l2_blend.py` and `l2_cuts.py` score the L2 candidates, test them for blends and apply the posting cuts |
 | `plots/` | `var_plots.py`, which plots scatter against magnitude and the light curves of the candidates; `lightcurve_plot.py`, which plots a `cutout_photometry.py` light curve and its spectral energy distribution; `forced_plot.py`, which plots `forced_photometry.py` light curves of several transients; the SN 2026ahvu light curve, the ATLAS detections drawn with it, and its figure; the RAPID transients and their figure; the L2 differential photometry of the vetted dataset Q candidates, per exposure and summarised, and its figure; `l2_grid.py`, which plots both blocks of the L2 candidates |
 | `fritz/` | `post_l2.py`, which posts the selected L2 variables with their light curves to a Fritz group |
-| `classifier/` | `training_set.py`, which pairs the dataset M eye labels with a sample of non-variable stars; `train_baseline.py`, which trains XGBoost on their SCOPE features and scores it against the eye labels and OGLE |
+| `classifier/` | `training_set.py`, which pairs the dataset M eye labels with a sample of non-variable stars; `train_baseline.py`, which trains XGBoost on their SCOPE features and scores it against the eye labels and OGLE; `post_predictions.py`, which posts its predictions to a SkyPortal group |
 
 ## Data
 
@@ -452,11 +452,16 @@ most weight are the Fourier-fit power at the best period (`family_best_f1_power`
 `f1_power_LS`), then the relative harmonic amplitudes and the MHF period. Over 16,801 stars, the
 features took 51 min on 8 cores, about 0.18 s per star.
 
+`classifier/post_predictions.py` posts the out-of-fold predictions to the eye-labelled stars on
+orcus: every class with probability of at least 0.1, in the SCoPe taxonomy, marked ml, with origin
+"scope xgboost baseline 2026-12-11" and without the poster's vote.
+
 ```
 uv run python classifier/training_set.py eyelabels/m_eye_labels.csv out/m_picks.csv out/m out/m.csv stars.csv
 uv run python lightcurves/export_l2_scope.py out/m_best train.parquet --stars stars.csv
 ROMAN_DATA_PATH=train.parquet generate-features-rubin --release roman --all-objects --doCPU --max-freq 48 --dirname features --filename train
 python classifier/train_baseline.py stars.csv features/train.parquet clf
+SKYPORTAL_URL=https://orcusgate.org SKYPORTAL_TOKEN=... uv run python classifier/post_predictions.py clf/predictions.csv --shard 0 3
 uv run python lightcurves/export_l2_scope.py out/m_best roman_m_l2_f146.parquet --all-stars out/m --stars-per-file 10000
 ```
 
