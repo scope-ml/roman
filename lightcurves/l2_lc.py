@@ -176,9 +176,12 @@ def main():
     err = np.nanmedian(1.0857 * E / F, axis=0)
     # 10-exposure bins: scatter of bin medians against what white noise would give
     nb = ne // 10
-    bins = np.nanmedian(dm[: nb * 10].reshape(nb, 10, -1), axis=1)
-    brms = 1.4826 * np.nanmedian(np.abs(bins - np.nanmedian(bins, axis=0)), axis=0)
-    bdev = np.nanmax(np.abs(bins - np.nanmedian(bins, axis=0)), axis=0)
+    if nb:
+        bins = np.nanmedian(dm[: nb * 10].reshape(nb, 10, -1), axis=1)
+        brms = 1.4826 * np.nanmedian(np.abs(bins - np.nanmedian(bins, axis=0)), axis=0)
+        bdev = np.nanmax(np.abs(bins - np.nanmedian(bins, axis=0)), axis=0)
+    else:
+        brms = bdev = np.full(dm.shape[1], np.nan)
     ra, dec = np.zeros(len(master)), np.zeros(len(master))
     # Positions back to the sky (inverse gnomonic)
     x, y = np.radians(master[:, 0] / 3600), np.radians(master[:, 1] / 3600)
