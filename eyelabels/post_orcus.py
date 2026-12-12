@@ -9,11 +9,11 @@
 EYE_DIR holds labels.csv (sheet_file, panel, light_curve_class, confidence, period, note) and the sheet tables
 {kind}.csv that map panels to source names. Each star gets a classification in the SCoPe taxonomy at probability
 0.9, 0.7 or 0.5 for high, medium or low confidence, marked ml and without the poster's vote, and an annotation
-with the class, confidence, sheet, panel and note; for per and cut also the period in hours, twice the posted one
-when the label's period is "alternative". A star that blends.py measure keeps as a blend also gets the class blend
-at its blend_probability, and the annotation records the PSF to aperture amplitude ratio. Reruns skip what is
-posted. --shard K N posts every Nth label from the Kth, so N runs can share the list (orcus allows about three);
---skip leaves out stars that are not sources in the group.
+with the class, confidence, sheet, panel and note; for per and cut also the period in hours (period_h) and days
+(period), twice the posted one when the label's period is "alternative". A star that blends.py measure keeps as a
+blend also gets the class blend at its blend_probability, and the annotation records the PSF to aperture amplitude
+ratio. Reruns skip what is posted. --shard K N posts every Nth label from the Kth, so N runs can share the list
+(orcus allows about three); --skip leaves out stars that are not sources in the group.
 
 --update-notes rewrites the note of posted annotations that differ from labels.csv, for every label or the panels
 in PANELS_FILE. --relabel brings the classes (other than the intrinsic ones) and annotation of posted labels in
@@ -47,7 +47,8 @@ def session():
 
 
 def call(base, s, method, path, **kw):
-    waits = iter((2, 4, 8, 16, 32, 60, 120, 240))
+    # orcus can be away for over ten minutes at a time, so server errors are retried for about half an hour
+    waits = iter((2, 4, 8, 16, 32, 60, 120, 240, 300, 300, 300, 300, 300))
     n429 = 0
     while True:
         try:
@@ -94,6 +95,8 @@ def annotation(r, kind, blends):
                 sheet=f"{kind}_{int(r.sheet):02d}", panel=int(r.panel), note=r.note)
     if kind != "dip":
         data["period_h"] = round(float(r.period_h) * (2 if r.period == "alternative" else 1), 3)
+        # SkyPortal's period box reads "period" in days, and without it takes any "period_" key as days
+        data["period"] = round(data["period_h"] / 24, 6)
     if r.panel in blends:
         data["psf_to_aperture_amplitude"] = float(blends[r.panel].psf_ratio)
     data["labelled_by"] = BY["dip" if kind == "dip" else "var"]
