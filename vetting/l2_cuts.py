@@ -5,17 +5,21 @@
 The second prefix is the block with the better photometry. Cuts, set on dataset M candidates
 labelled by eye (they keep 41 of 44 real variables and 2 of 31 artifacts): smoothed amplitude at
 least 5 times the point-to-point noise; at least 80% of that amplitude outside the first 1.5 h of
-each block; periodogram power >= 0.3 or amplitude >= 0.1 mag; power >= 0.3 when only the first
-block flags a star that the second also covers; no flare peak in the first 1.5 h of a block.
+each block, or the amplitude outside them alone at least --late-snr (5) times the noise, so that a
+star varying through a block keeps its extremes near the block's start, though a dip deepest in the
+first 1.5 h keeps the 80% test; periodogram power >= 0.3 or amplitude >= 0.1 mag; power >= 0.3
+when only the first block flags a star that the second also covers; no flare peak in the first
+1.5 h of a block. On dataset M the --late-snr test adds 203 stars, 125 of them in OGLE-IV or Gaia;
+of 23 stars it and l2_blend.py's --coherent added, checked by eye, 22 vary.
 
 A star that fails these is still kept on a periodic route: Lomb-Scargle power >= 0.4 in the
 second block alone at a period giving at least two cycles in that block, power >= 0.3 in both
-blocks together, amplitude at least 3 times the noise and 80% of it outside the first 1.5 h.
+blocks together, amplitude at least 3 times the noise and the same test of the first 1.5 h.
 In dataset M this route adds 1,442 stars, mostly F146 21 to 22 with amplitudes near 0.07 mag; of
 46 checked by eye, 45 vary at that period, and 65 of the 68 that Atal Agrawal's period search
 also found have his period within 2% (two more at half or twice it).
 A star that still fails is kept on a fold route if l2_find.py's folded-curve test passed in either
-block and 80% of its amplitude lies outside the first 1.5 h of each block; it is described by the
+block and passes the same test of the first 1.5 h of each block; it is described by the
 period of that test, refined by periods.refine(), which also tells an eclipsing binary at twice that
 period from a star varying at it (column shape). In dataset M this route adds 422 stars; of a random
 40, by eye, 27 clearly vary at that period, 10 probably do and 3 jump between two flux levels. A
@@ -55,6 +59,8 @@ def main():
     ap.add_argument("--periodic-power", type=float, default=0.4,
                     help="second-block Lomb-Scargle power for the periodic route; 0 turns the route off")
     ap.add_argument("--periodic-snr", type=float, default=3.0, help="amplitude over noise for the periodic route")
+    ap.add_argument("--late-snr", type=float, default=5.0,
+                    help="amplitude outside the first 1.5 h of each block, over the noise, that passes the early-variation test")
     ap.add_argument("--periodic-note", default="Selected by a periodicity test and not inspected individually.",
                     help="sentence appended to descriptions of stars kept by the periodic route")
     ap.add_argument("--fold-note", default="Selected by a folded-light-curve test and not inspected individually.",
@@ -102,8 +108,13 @@ def main():
         aml = np.nanpercentile(sm[late], 99) - np.nanpercentile(sm[late], 1)
         noise = np.median([1.4826 * np.nanmedian(np.abs(np.diff(x))) / np.sqrt(2) for x in D])
         snr = amp / noise
+        late_ok = (aml >= 0.8 * amp) | (aml >= a.late_snr * noise)
+        # A dip deepest at a block's start is mostly the photometry settling, so it keeps the 80% test
+        tdeep = t[np.nanargmax(sm)]
+        if r.kind == "dip" and any(s0 <= tdeep < s0 + 1.5 / 24 for s0 in starts):
+            late_ok = aml >= 0.8 * amp
         flagged1 = "1" in r.kinds
-        ok = (snr >= 5) & (aml >= 0.8 * amp) & ((power >= 0.3) | (amp >= 0.1))
+        ok = (snr >= 5) & late_ok & ((power >= 0.3) | (amp >= 0.1))
         if 1 in cover and not flagged1:
             ok &= power >= 0.3
         depth = np.nanmax(sm)
@@ -117,12 +128,12 @@ def main():
             f1, w1 = LombScargle(t1, d1).autopower(minimum_frequency=1.0, maximum_frequency=60, samples_per_peak=10)
             j = int(np.argmax(w1))
             if (w1[j] >= a.periodic_power and 1 / f1[j] <= (t1.max() - t1.min()) / 2 and power >= 0.3
-                    and snr >= a.periodic_snr and aml >= 0.8 * amp):
+                    and snr >= a.periodic_snr and late_ok):
                 ok, route = True, "periodic"
                 period, power = 1 / f1[j], float(w1[j])
         # A star on PSF fluxes passes the folded-curve test on those, not on the aperture fluxes
         fold_ok = fold_psf if psf else str(getattr(r, "fold_ok", "")) == "True"
-        if not ok and not a.no_fold and fold_ok and r.kind != "flare" and aml >= 0.8 * amp:
+        if not ok and not a.no_fold and fold_ok and r.kind != "flare" and late_ok:
             ok, route = True, "fold"
             period, power = float(r.ls_period), float(r.ls_power)
         if not ok:
