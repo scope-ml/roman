@@ -510,3 +510,8 @@ scatter by 4% to 6%; the Nov 17 block is 2 to 3 times noisier than Nov 29 to 30 
 brighter than F146 21, and median magnitudes shift between the blocks by up to 3%, since the
 detectors dried out between them. Neighbouring skycells overlap, so a star near a skycell edge
 can appear in two files under different ids.
+
+## Citation
+
+If you use the labels or periods, please cite this repository and Atal Agrawal et al., "The Roman Source Classification
+Project: V. Period Estimation and Recognition of Variable Stars in the Commissioning Data", in preparation.
